@@ -121,6 +121,7 @@ const hooks = vi.hoisted(() => {
 const loaderControl = vi.hoisted(() => ({
   jaOffline: true,
   zhTwDeferred: null as Deferred<{ zhTW: Messages }> | null,
+  zhCnDeferred: null as Deferred<{ zhCN: Messages }> | null,
 }));
 
 vi.mock('react', () => ({
@@ -145,6 +146,13 @@ vi.mock('../src/i18n/messages/zh-TW.ts', async () => {
     return loaderControl.zhTwDeferred.promise;
   }
   return vi.importActual('../src/i18n/messages/zh-TW.ts');
+});
+
+vi.mock('../src/i18n/messages/zh-CN.ts', async () => {
+  if (loaderControl.zhCnDeferred !== null) {
+    return loaderControl.zhCnDeferred.promise;
+  }
+  return vi.importActual('../src/i18n/messages/zh-CN.ts');
 });
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 15));
@@ -179,6 +187,7 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
     unhandled.length = 0;
     loaderControl.jaOffline = true;
     loaderControl.zhTwDeferred = null;
+    loaderControl.zhCnDeferred = null;
     currentLocation.href = 'https://localpdfconverter.com/?lang=en';
     currentLocation.search = '?lang=en';
     fakeDocument.documentElement.lang = 'en';
@@ -255,12 +264,16 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
       expect(replaceStateSpy).toHaveBeenCalledTimes(1);
 
       // 4) 再次正常切换未缓存语言 zh-CN：加载完成后才写入 localStorage 与 URL
+      const slowCn = deferred<{ zhCN: Messages }>();
+      loaderControl.zhCnDeferred = slowCn;
       current().setLocale('zh-CN');
       expect(setItemSpy).toHaveBeenCalledTimes(1);
       expect(replaceStateSpy).toHaveBeenCalledTimes(1);
-      await flush();
+      slowCn.resolve({ zhCN: en });
+      await vi.waitFor(() => {
+        expect(current().locale).toBe('zh-CN');
+      });
 
-      expect(current().locale).toBe('zh-CN');
       expect(setItemSpy).toHaveBeenCalledTimes(2);
       expect(setItemSpy).toHaveBeenLastCalledWith('local-pdf.locale', 'zh-CN');
       expect(replaceStateSpy).toHaveBeenCalledTimes(2);
