@@ -5,6 +5,67 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-02
+
+### Changed
+
+- **Smaller bundles and faster startup**: Removed ~10.4 MB of duplicated OpenCV / Clipper code from the OCR SDK
+  entry chunk (cutting total `dist/` output by ~36% and clearing all `fs`/`path`/`crypto` build warnings),
+  reused the OCR engine across consecutive jobs with the same settings (with 60 s idle disposal), and loaded OCR
+  models and runtime in parallel.
+- Split locale bundles, ZIP packing (`fflate`), and the images-to-PDF module out of the initial entry chunk
+  (reducing entry JS by ~30% and first-load gzip JS by ~22%), and mounted tool panels lazily on first visit.
+- **Faster PDF and image pipelines**: Skipped full-page scan image re-encoding after OCR, lazily loaded the DOCX
+  writer, moved PDF-to-images ZIP and PDF assembly (`HtmlToPdfResult` / `ImagesToPdfResult`) onto zero-copy
+  `Blob` paths, added PNG Up (`/Predictor 12`) lossless filtering for rasterised PDF pages, replaced
+  per-character DOM layout reads with whole-run measurement and binary-search line breaking, and filtered `.docx`
+  ZIP extraction when checking for page fields.
+- Image tools now fast-path unchanged or already-within-target files from a small header sniff (skipping full
+  decode and canvas allocation), transfer main-thread-decoded `ImageBitmap` objects zero-copy into the image
+  worker (with PNG Blob fallback), reuse prepared PNG quantisation buffers with specialised filter loops and
+  binary-search colour reduction, keep full multi-worker concurrency on batches with unknown dimensions, and
+  reclaim idle image workers after 60 s.
+- **UX, accessibility and SEO**: Raised light and dark text contrast to WCAG AA (≥ 4.5:1), refined
+  narrow-desktop and mobile navigation wrapping, kept file names visible alongside long folder paths in image
+  lists, prevented awkward line breaks inside mobile image summary badges, added one-click re-conversion when
+  settings change and a Markdown asset status bar, improved `CompareDialog` (mobile `100dvh`, focus restoration,
+  zoom-only pixelated scaling), expanded `:focus-visible`/ARIA/live-region support, showed live batch progress
+  in the tab title, and aligned prerendered static tool-page copy and Open Graph metadata across all four
+  languages.
+
+### Fixed
+
+- **PDF to Word / Markdown**: Stopped ordered-list detection from swallowing decimals (`3.14`, `0.8%`) and
+  abbreviations (`U.S.`, `e.g.`); fixed duplicate Markdown list markers, sibling ordered/unordered list
+  splitting, and blank-page `<!-- page: N -->` numbering; improved DOCX table column widths, independent
+  ordered-list numbering restarts (keeping numbering intact across nested unordered sub-lists), weighted median
+  line height, and heading alignment / `keepNext`; tightened PDF vector rule extraction (`FormXObject`/group
+  state and stroke thickness), bordered and three-line table boundaries, rotated-watermark OCR overlap,
+  explicit-space preservation in tight Latin text, PUA garbled-text detection, and pure-scan OCR warning
+  attribution.
+- **Word / Markdown / Images to PDF**: Fixed missing spaces after inline formatting tags, alpha-composited
+  `rgba()`/`rgb(... / ...)` text colours against white, restored Word heading/`keepNext` pagination hints
+  (including self-closing `<w:style/>` safety) and orphan/widow rules, corrected 100+ page footer field
+  alignment, constrained tall images to the page content height, and switched Markdown tables to auto layout.
+- **Image tools**: Kept fully opaque pixels (`a = 255`) strictly opaque during PNG quantisation while adding
+  slow-gradient and alpha error diffusion, fixed lossy grayscale PNG colour reduction, updated EXIF IFD0 DPI
+  tags alongside JFIF APP0 in JPEGs, fixed SVG namespace injection, fractional sizing, and `cover` `viewBox`
+  cropping, and fixed final-pass dimension reporting when target-size shrinking reaches the last round.
+- **Routing, queues and hardening**: Fixed `.html` and unknown-path URL pollution in navigation links, generated
+  root-absolute `/assets/` paths in `404.html` so deep unknown URLs recover cleanly while tool pages keep `./`,
+  fixed queued cancellation and retry races across PDF and document-to-PDF queues (including error messages no
+  longer truncating and completed downloads no longer being revoked on worker errors), isolated per-tool
+  settings/clear actions, aborted sibling OCR model fetches on fast failure without leaking `BlobURL`s,
+  prevented failed offline locale loads from mutating URL/storage state, and sanitised ZIP entry names against
+  path traversal and drive prefixes.
+
+### Internal
+
+- Refreshed README screenshots (`1180×920`), social preview cards (`docs/social-card*.png`, `public/og.png`),
+  `docs/ARCHITECTURE.md`, and ADR 006 to match the current nine-tool interface and bundle layout.
+- Expanded automated tests to 39 test files (387 unit tests) alongside the three Playwright browser regression
+  suites (`document-safety`, `document-pagination`, `image-tools`), and added a Node pdf.js test asset polyfill.
+
 ## [0.8.5] — 2026-10-06
 
 ### Changed
