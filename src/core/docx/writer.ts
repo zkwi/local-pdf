@@ -54,35 +54,45 @@ export async function writeDocx(doc: SemanticDocument): Promise<Blob> {
   // docx.js 9.7 给每个 ImageRun 都新建一个编号器，所有图片的 docPr id 全是 1；
   // Word 对重复 id 时好时坏，自己编号最稳
   const imageIds = { next: 1 };
+  // 每段独立的自动有序列表分配递增的 numbering.instance，避免跨段续号
+  const listState: ListNumberingState = { orderedInstance: 0, inOrderedList: false };
 
-  const sections: ISectionOptions[] = doc.sections.map((section) => ({
-    properties: {
-      page: {
-        size: {
-          width: ptToTwip(section.pageWidthPt),
-          height: ptToTwip(section.pageHeightPt),
-        },
-        margin: {
-          top: ptToTwip(section.margins.top),
-          right: ptToTwip(section.margins.right),
-          bottom: ptToTwip(section.margins.bottom),
-          left: ptToTwip(section.margins.left),
+  const sections: ISectionOptions[] = doc.sections.map((section) => {
+    listState.inOrderedList = false;
+    return {
+      properties: {
+        page: {
+          size: {
+            width: ptToTwip(section.pageWidthPt),
+            height: ptToTwip(section.pageHeightPt),
+          },
+          margin: {
+            top: ptToTwip(section.margins.top),
+            right: ptToTwip(section.margins.right),
+            bottom: ptToTwip(section.margins.bottom),
+            left: ptToTwip(section.margins.left),
+          },
         },
       },
-    },
-    headers:
-      section.header.length > 0
-        ? { default: new Header({ children: section.header.map((p) => renderParagraph(p)) }) }
-        : undefined,
-    footers:
-      section.footer.length > 0
-        ? { default: new Footer({ children: section.footer.map((p) => renderParagraph(p)) }) }
-        : undefined,
-    children: renderBlocks(section.blocks, imageIds, {
-      width: section.pageWidthPt - section.margins.left - section.margins.right,
-      height: section.pageHeightPt - section.margins.top - section.margins.bottom,
-    }),
-  }));
+      headers:
+        section.header.length > 0
+          ? { default: new Header({ children: section.header.map((p) => renderParagraph(p)) }) }
+          : undefined,
+      footers:
+        section.footer.length > 0
+          ? { default: new Footer({ children: section.footer.map((p) => renderParagraph(p)) }) }
+          : undefined,
+      children: renderBlocks(
+        section.blocks,
+        imageIds,
+        {
+          width: section.pageWidthPt - section.margins.left - section.margins.right,
+          height: section.pageHeightPt - section.margins.top - section.margins.bottom,
+        },
+        listState,
+      ),
+    };
+  });
 
   const file = new Document({
     title: doc.metadata.title,
@@ -141,6 +151,11 @@ interface TextArea {
   readonly height: number;
 }
 
+interface ListNumberingState {
+  orderedInstance: number;
+  inOrderedList: boolean;
+}
+
 /**
  * 分页写成下一段的"段前分页"，而不是单独一个带分页符的空段：
  * 上一页的内容刚好排满时，那个空段会被挤到下一页，再分一次页，Word 里就多出一张白纸
@@ -149,6 +164,7 @@ function renderBlocks(
   blocks: readonly SemanticBlock[],
   imageIds: { next: number },
   area: TextArea,
+  listState: ListNumberingState,
 ): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
   let breakBefore = false;
@@ -157,7 +173,17 @@ function renderBlocks(
       breakBefore = out.length > 0;
       continue;
     }
-    const rendered = renderBlock(block, imageIds, area, breakBefore);
+    const isAutoOrdered =
+      block.kind === 'list-item' && block.ordered && block.literalMarker === undefined;
+    if (isAutoOrdered) {
+      if (!listState.inOrderedList) {
+        listState.orderedInstance++;
+        listState.inOrderedList = true;
+      }
+    } else {
+      listState.inOrderedList = false;
+    }
+    const rendered = renderBlock(block, imageIds, area, breakBefore, listState);
     if (breakBefore && rendered[0] instanceof Table) {
       out.push(new Paragraph({ pageBreakBefore: true, children: [] }));
     }
@@ -172,6 +198,7 @@ function renderBlock(
   imageIds: { next: number },
   area: TextArea,
   breakBefore = false,
+  listState: ListNumberingState = { orderedInstance: 1, inOrderedList: false },
 ): (Paragraph | Table)[] {
   switch (block.kind) {
     case 'paragraph':
@@ -179,10 +206,10 @@ function renderBlock(
     case 'heading':
       return [renderHeading(block, breakBefore)];
     case 'list-item':
-      return [renderListItem(block, breakBefore)];
+      return [renderListItem(block, breakBefore, listState.orderedInstance)];
     case 'table':
       // Word 里两张紧邻的表会被合并，中间垫一个空段落隔开
-      return [renderTable(block), new Paragraph({ children: [] })];
+      return [renderTable(block, area, listState), new Paragraph({ children: [] })];
     case 'image': {
       const id = imageIds.next++;
       const fit = Math.min(
@@ -233,8 +260,36 @@ function renderRuns(runs: readonly SemanticRun[], fallbackSize: number): Paragra
   });
 }
 
+/** 按字符数加权的中位字号与最大字号，避免段首小号上标导致 exact 行距裁切正文 */
+function paragraphFontMetrics(runs: readonly SemanticRun[]): { median: number; max: number } {
+  const weighted: { size: number; weight: number }[] = [];
+  let max = 0;
+  for (const run of runs) {
+    if (run.fontSize <= 0) continue;
+    if (run.fontSize > max) max = run.fontSize;
+    const chars = run.field !== undefined ? 1 : run.text.trim().length;
+    if (chars > 0) weighted.push({ size: run.fontSize, weight: chars });
+  }
+  if (weighted.length === 0) {
+    const fallback = max > 0 ? max : 10.5;
+    return { median: fallback, max: fallback };
+  }
+  weighted.sort((a, b) => a.size - b.size);
+  const half = weighted.reduce((sum, w) => sum + w.weight, 0) / 2;
+  let acc = 0;
+  let med = weighted[weighted.length - 1].size;
+  for (const w of weighted) {
+    acc += w.weight;
+    if (acc >= half) {
+      med = w.size;
+      break;
+    }
+  }
+  return { median: med, max: Math.max(max, med) };
+}
+
 function renderParagraph(block: SemanticParagraph, breakBefore = false): Paragraph {
-  const size = block.runs[0]?.fontSize ?? 10.5;
+  const { median: size, max } = paragraphFontMetrics(block.runs);
   return new Paragraph({
     alignment: ALIGNMENT[block.alignment],
     pageBreakBefore: breakBefore || undefined,
@@ -247,8 +302,9 @@ function renderParagraph(block: SemanticParagraph, breakBefore = false): Paragra
       before: ptToTwip(block.spaceBeforePt),
       // 行距按量到的基线间距写成绝对值，不用倍数：倍数行距乘的是字体自己的行高，
       // 微软雅黑这类行高 1.3 倍字号的字体会被撑得很稀，原来 3 页的文档排成 4 页。
-      // 量准了的（多行段落）写 exact，Word 里的高度就和原文一样；估的写 atLeast
-      line: ptToTwip(Math.max(size, block.lineSpacing * size)),
+      // 量准了的（多行段落）写 exact，Word 里的高度就和原文一样；估的写 atLeast；
+      // 且行高不小于段内最大字号，避免小号上标在段首时裁切大字正文
+      line: ptToTwip(Math.max(max, block.lineSpacing * size)),
       lineRule: block.lineRule ?? 'atLeast',
     },
     children: renderRuns(block.runs, size),
@@ -258,6 +314,8 @@ function renderParagraph(block: SemanticParagraph, breakBefore = false): Paragra
 function renderHeading(block: SemanticHeading, breakBefore = false): Paragraph {
   return new Paragraph({
     heading: HEADING_BY_LEVEL[block.level],
+    alignment: block.alignment !== undefined ? ALIGNMENT[block.alignment] : undefined,
+    keepNext: true,
     pageBreakBefore: breakBefore || undefined,
     // 原文里标题前后的空白已经量在相邻块的段后距里，这里不再额外加，否则页数会膨胀
     spacing: { before: 0, after: ptToTwip(block.spaceAfterPt ?? 6) },
@@ -265,8 +323,12 @@ function renderHeading(block: SemanticHeading, breakBefore = false): Paragraph {
   });
 }
 
-function renderListItem(block: SemanticListItem, breakBefore = false): Paragraph {
-  const size = block.runs[0]?.fontSize ?? 10.5;
+function renderListItem(
+  block: SemanticListItem,
+  breakBefore = false,
+  orderedInstance?: number,
+): Paragraph {
+  const size = paragraphFontMetrics(block.runs).median;
   const level = Math.min(3, Math.max(0, block.level));
 
   // 中文数字、圆圈数字这类编号 Word 的自动编号还原不了，
@@ -288,45 +350,73 @@ function renderListItem(block: SemanticListItem, breakBefore = false): Paragraph
     numbering: {
       reference: block.ordered ? ORDERED_REF : BULLET_REF,
       level,
+      instance: block.ordered ? orderedInstance : undefined,
     },
     spacing: { after: 60, line: 276, lineRule: 'auto' },
     children: renderRuns(block.runs, size),
   });
 }
 
-function renderTable(block: SemanticTable): Table {
+function renderTable(block: SemanticTable, area: TextArea, listState: ListNumberingState): Table {
   const border = block.bordered
     ? { style: BorderStyle.SINGLE, size: 4, color: '999999' }
     : { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
   const borders = { top: border, bottom: border, left: border, right: border };
-  const columnWidths = block.columnWidthsPt.map((w) => ptToTwip(Math.max(12, w)));
+  const rawWidths = block.columnWidthsPt.map((w) => Math.max(12, w));
+  const rawTotal = rawWidths.reduce((a, b) => a + b, 0);
+  // 表格总宽超出页面版心时等比缩放，避免压出右页边距
+  const scale = area.width > 0 && rawTotal > area.width ? area.width / rawTotal : 1;
+  const columnWidths = rawWidths.map((w) => ptToTwip(w * scale));
   const totalWidth = columnWidths.reduce((a, b) => a + b, 0);
 
-  const rows = block.rows.map(
-    (row) =>
-      new TableRow({
-        children: row.cells.map((cell) => {
-          const width = cell.colSpan > 1 ? undefined : columnWidths[0];
-          return new TableCell({
-            columnSpan: cell.colSpan > 1 ? cell.colSpan : undefined,
-            rowSpan: cell.rowSpan > 1 ? cell.rowSpan : undefined,
-            borders,
-            width: width === undefined ? undefined : { size: width, type: WidthType.DXA },
-            margins: { top: 40, bottom: 40, left: 80, right: 80 },
-            children:
-              cell.blocks.length > 0
-                ? cell.blocks.map((b) =>
-                    b.kind === 'paragraph'
-                      ? renderParagraph(b)
-                      : b.kind === 'heading'
-                        ? renderHeading(b)
-                        : renderListItem(b),
-                  )
-                : [new Paragraph({ children: [] })],
-          });
-        }),
+  // 维护各行各列的占用状态，跨行合并（rowSpan）后准确算出每个单元格的真实起始列
+  const occupied: boolean[][] = [];
+  const rows = block.rows.map((row, r) => {
+    let col = 0;
+    return new TableRow({
+      children: row.cells.map((cell) => {
+        while (occupied[r]?.[col] === true) col++;
+        const colSpan = Math.max(1, cell.colSpan);
+        const rowSpan = Math.max(1, cell.rowSpan);
+        for (let rr = r; rr < r + rowSpan; rr++) {
+          occupied[rr] ??= [];
+          for (let cc = col; cc < col + colSpan; cc++) occupied[rr][cc] = true;
+        }
+        let width = 0;
+        for (let cc = col; cc < col + colSpan; cc++) width += columnWidths[cc] ?? 0;
+        col += colSpan;
+
+        let cellInOrdered = false;
+        const children =
+          cell.blocks.length > 0
+            ? cell.blocks.map((b) => {
+                if (b.kind === 'list-item' && b.ordered && b.literalMarker === undefined) {
+                  if (!cellInOrdered) {
+                    listState.orderedInstance++;
+                    cellInOrdered = true;
+                  }
+                  return renderListItem(b, false, listState.orderedInstance);
+                }
+                cellInOrdered = false;
+                return b.kind === 'paragraph'
+                  ? renderParagraph(b)
+                  : b.kind === 'heading'
+                    ? renderHeading(b)
+                    : renderListItem(b);
+              })
+            : [new Paragraph({ children: [] })];
+
+        return new TableCell({
+          columnSpan: colSpan > 1 ? colSpan : undefined,
+          rowSpan: rowSpan > 1 ? rowSpan : undefined,
+          borders,
+          width: width > 0 ? { size: width, type: WidthType.DXA } : undefined,
+          margins: { top: 40, bottom: 40, left: 80, right: 80 },
+          children,
+        });
       }),
-  );
+    });
+  });
 
   return new Table({
     rows,

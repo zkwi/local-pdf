@@ -59,66 +59,89 @@ export async function createPaddleEngine(options: PaddleEngineOptions): Promise<
   const progress = options.onProgress ?? (() => undefined);
   const blobUrls: string[] = [];
   const unverified: string[] = [];
+  const release = (): void => {
+    for (const url of blobUrls) URL.revokeObjectURL(url);
+    blobUrls.length = 0;
+  };
+  const throwIfAborted = (): void => {
+    if (options.signal?.aborted === true) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+  };
 
-  let downloadedBefore = 0;
+  const loadedBy = new Map<string, number>();
+  const reportDownload = (): void => {
+    let loaded = 0;
+    for (const bytes of loadedBy.values()) loaded += bytes;
+    const overall = loaded / selection.totalBytes;
+    progress({
+      key: 'ocr-model-download',
+      progress: Math.min(1, overall) * 0.85,
+      params: {
+        loaded: formatMegabytes(loaded),
+        total: formatMegabytes(selection.totalBytes),
+      },
+    });
+  };
+
   const modelUrl = async (spec: typeof selection.det): Promise<string> => {
     const loaded = await loadModel(
       spec,
       localModelUrl(options.assetBase, spec),
       (p) => {
-        const overall = (downloadedBefore + p.loaded) / selection.totalBytes;
-        progress({
-          key: 'ocr-model-download',
-          progress: Math.min(1, overall) * 0.85,
-          params: {
-            loaded: formatMegabytes(downloadedBefore + p.loaded),
-            total: formatMegabytes(selection.totalBytes),
-          },
-        });
+        loadedBy.set(spec.name, p.loaded);
+        reportDownload();
       },
       options.signal,
     );
-    downloadedBefore += spec.bytes;
+    loadedBy.set(spec.name, spec.bytes);
+    reportDownload();
     if (!loaded.verified) unverified.push(spec.name);
     const url = URL.createObjectURL(loaded.blob);
     blobUrls.push(url);
     return url;
   };
 
-  const detUrl = await modelUrl(selection.det);
-  const recUrl = await modelUrl(selection.rec);
+  let ocr: Awaited<ReturnType<(typeof import('@paddleocr/paddleocr-js'))['PaddleOCR']['create']>>;
+  try {
+    const [detUrl, recUrl, { PaddleOCR }, wasmPaths] = await Promise.all([
+      modelUrl(selection.det),
+      modelUrl(selection.rec),
+      import('@paddleocr/paddleocr-js'),
+      resolveOrtBase(options.assetBase),
+    ]);
+    throwIfAborted();
 
-  progress({ key: 'ocr-model-init', progress: 0.9 });
-  const [{ PaddleOCR }, wasmPaths] = await Promise.all([
-    import('@paddleocr/paddleocr-js'),
-    resolveOrtBase(options.assetBase),
-  ]);
+    progress({ key: 'ocr-model-init', progress: 0.9 });
+    const isolated = (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
+    const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
+    ocr = await PaddleOCR.create({
+      worker: true,
+      lang: selection.lang,
+      ocrVersion: 'PP-OCRv6',
+      textDetectionModelName: selection.det.name,
+      textRecognitionModelName: selection.rec.name,
+      textDetectionModelAsset: { url: detUrl },
+      textRecognitionModelAsset: { url: recUrl },
+      ortOptions: {
+        backend: 'wasm',
+        wasmPaths,
+        // 多线程 wasm 需要 COOP/COEP，没有隔离时只能单线程
+        numThreads: isolated ? Math.max(1, Math.min(4, cores - 1)) : 1,
+        simd: true,
+      },
+      unsupportedBehavior: 'warn',
+    });
+  } finally {
+    // 模型在 PaddleOCR.create() 内已完成读取；无论成功、失败或取消都立即释放 BlobURL
+    release();
+  }
 
-  const isolated = (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated === true;
-  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 2 : 2;
-  const ocr = await PaddleOCR.create({
-    worker: true,
-    lang: selection.lang,
-    ocrVersion: 'PP-OCRv6',
-    textDetectionModelName: selection.det.name,
-    textRecognitionModelName: selection.rec.name,
-    textDetectionModelAsset: { url: detUrl },
-    textRecognitionModelAsset: { url: recUrl },
-    ortOptions: {
-      backend: 'wasm',
-      wasmPaths,
-      // 多线程 wasm 需要 COOP/COEP，没有隔离时只能单线程
-      numThreads: isolated ? Math.max(1, Math.min(4, cores - 1)) : 1,
-      simd: true,
-    },
-    unsupportedBehavior: 'warn',
-  });
+  if (options.signal?.aborted === true) {
+    await ocr.dispose().catch(() => undefined);
+    throw new DOMException('Aborted', 'AbortError');
+  }
   progress({ key: 'ocr-model-ready', progress: 1 });
-
-  const release = (): void => {
-    for (const url of blobUrls) URL.revokeObjectURL(url);
-    blobUrls.length = 0;
-  };
 
   return {
     name: selection.label,
@@ -139,7 +162,6 @@ export async function createPaddleEngine(options: PaddleEngineOptions): Promise<
       }
     },
     async terminate() {
-      release();
       await ocr.dispose();
     },
   };

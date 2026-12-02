@@ -109,14 +109,28 @@ export function buildMdast(doc: SemanticDocument, locale: Locale = 'en'): Built 
 
   let pageIndex = -1;
   let imagesOnPage = 0;
+  let pageHasContent = false;
   let blockSeq = 0;
   let htmlTableWarned = false;
 
-  const startPage = (widthPt: number, heightPt: number): void => {
-    pageIndex++;
+  const startPage = (widthPt: number, heightPt: number, targetIndex = pageIndex + 1): void => {
+    pageIndex = targetIndex;
     imagesOnPage = 0;
+    pageHasContent = false;
     pages.push({ index: pageIndex, widthPt, heightPt });
     children.push(pageMarker(pageIndex));
+  };
+
+  /** 空白页可能不产出 page-break；按块自带的 origin.pageIndex 同步当前页码，避免后续页标记整体偏移 */
+  const syncPage = (originPage: number | undefined, widthPt: number, heightPt: number): void => {
+    if (originPage === undefined || originPage <= pageIndex) return;
+    if (!pageHasContent && children.length > 0 && pages.length > 0) {
+      pageIndex = originPage;
+      pages[pages.length - 1] = { index: pageIndex, widthPt, heightPt };
+      children[children.length - 1] = pageMarker(pageIndex);
+    } else {
+      startPage(widthPt, heightPt, originPage);
+    }
   };
 
   const record = (block: SemanticBlock, asset?: string): void => {
@@ -139,6 +153,9 @@ export function buildMdast(doc: SemanticDocument, locale: Locale = 'en'): Built 
 
     for (let i = 0; i < blocks.length; i++) {
       const block = blocks[i];
+      if (block.kind !== 'page-break') {
+        syncPage(block.origin?.pageIndex, section.pageWidthPt, section.pageHeightPt);
+      }
       switch (block.kind) {
         case 'page-break':
           startPage(section.pageWidthPt, section.pageHeightPt);
@@ -149,31 +166,44 @@ export function buildMdast(doc: SemanticDocument, locale: Locale = 'en'): Built 
             depth: block.level,
             children: runsToPhrasing(block.runs),
           });
+          pageHasContent = true;
           record(block);
           break;
         case 'paragraph': {
           const phrasing = runsToPhrasing(block.runs);
           if (phrasing.length === 0) break;
           children.push({ type: 'paragraph', children: phrasing });
+          pageHasContent = true;
           record(block);
           break;
         }
         case 'list-item': {
-          // 连续的列表项合成一个列表；嵌套层级靠 level
+          // 连续的同类列表项合成一个列表；同级 ordered && !literalMarker 变化或跨页时切分新列表
+          const rootLevel = block.level;
+          const rootOrdered = isMarkdownOrdered(block);
           const items: SemanticListItem[] = [];
           while (i < blocks.length && blocks[i].kind === 'list-item') {
             const item = blocks[i] as SemanticListItem;
+            if (
+              items.length > 0 &&
+              ((item.origin !== undefined && item.origin.pageIndex > pageIndex) ||
+                (item.level <= rootLevel && isMarkdownOrdered(item) !== rootOrdered))
+            ) {
+              break;
+            }
             items.push(item);
             record(item);
             i++;
           }
           i--;
           children.push(buildList(items));
+          pageHasContent = true;
           break;
         }
         case 'table': {
           const result = buildTable(block);
           children.push(result.node);
+          pageHasContent = true;
           if (result.html && !htmlTableWarned) {
             htmlTableWarned = true;
             warnings.push({ code: 'markdown-table-html' });
@@ -190,6 +220,7 @@ export function buildMdast(doc: SemanticDocument, locale: Locale = 'en'): Built 
             type: 'paragraph',
             children: [imageNode(block, name, pageIndex, imagesOnPage, locale)],
           });
+          pageHasContent = true;
           record(block, name);
           break;
         }
@@ -274,6 +305,10 @@ export function runsToPhrasing(runs: readonly SemanticRun[]): PhrasingContent[] 
   return out;
 }
 
+function isMarkdownOrdered(item: SemanticListItem): boolean {
+  return item.ordered && item.literalMarker === undefined;
+}
+
 function buildList(items: readonly SemanticListItem[]): List {
   const makeList = (ordered: boolean): List => ({
     type: 'list',
@@ -281,27 +316,34 @@ function buildList(items: readonly SemanticListItem[]): List {
     spread: false,
     children: [],
   });
+  // semantic/build.ts 对 literalMarker 项已原样保留在 item.runs 中（与 docx/writer.ts 契约一致），不再重复加前缀
   const makeItem = (item: SemanticListItem): ListItem => {
-    const phrasing = runsToPhrasing(item.runs);
-    // 中文数字、圆圈数字等 Markdown 没有对应编号，标记原样保留在正文里
-    if (item.literalMarker !== undefined) {
-      phrasing.unshift({ type: 'text', value: `${item.literalMarker} ` });
-    }
-    const paragraph: Paragraph = { type: 'paragraph', children: phrasing };
+    const paragraph: Paragraph = { type: 'paragraph', children: runsToPhrasing(item.runs) };
     return { type: 'listItem', spread: false, children: [paragraph] };
   };
 
   const rootLevel = items[0].level;
-  const root = makeList(items[0].ordered && items[0].literalMarker === undefined);
+  const root = makeList(isMarkdownOrdered(items[0]));
   const stack: { level: number; list: List }[] = [{ level: rootLevel, list: root }];
 
   for (const item of items) {
+    const ordered = isMarkdownOrdered(item);
     while (stack.length > 1 && item.level < stack[stack.length - 1].level) stack.pop();
     const top = stack[stack.length - 1];
     if (item.level > top.level && top.list.children.length > 0) {
-      const nested = makeList(item.ordered && item.literalMarker === undefined);
+      const nested = makeList(ordered);
       top.list.children[top.list.children.length - 1].children.push(nested);
       stack.push({ level: item.level, list: nested });
+    } else if (
+      stack.length > 1 &&
+      item.level === top.level &&
+      ordered !== Boolean(top.list.ordered)
+    ) {
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      const sibling = makeList(ordered);
+      parent.list.children[parent.list.children.length - 1].children.push(sibling);
+      stack.push({ level: item.level, list: sibling });
     }
     stack[stack.length - 1].list.children.push(makeItem(item));
   }

@@ -239,6 +239,7 @@ function buildPageBlocks(
           kind: 'heading',
           level: block.level,
           runs,
+          alignment: block.alignment,
           spaceAfterPt: spaceAfter,
           sourceElementIds: block.meta.sourceElementIds,
           origin: originOf(block),
@@ -412,10 +413,17 @@ export function linesToRuns(lines: readonly TextLine[]): SemanticRun[] {
     }
 
     let accumulated = tail;
+    const explicitSpaceIds =
+      line.spaceBeforeSpanIds !== undefined ? new Set(line.spaceBeforeSpanIds) : undefined;
     for (let i = 0; i < line.spans.length; i++) {
       const span = line.spans[i];
       let text = span.text;
-      if (i > 0 && needsSpaceBetween(accumulated, line.spans[i - 1], span)) text = ` ${text}`;
+      if (
+        i > 0 &&
+        needsSpaceBetween(accumulated, line.spans[i - 1], span, explicitSpaceIds?.has(span.id))
+      ) {
+        text = ` ${text}`;
+      }
       accumulated += text;
       push(text, {
         bold: span.bold,
@@ -495,7 +503,7 @@ export function lineSpacingFor(
   const size = median(lines.map((l) => l.fontSize)) || 10.5;
   const largest = Math.max(...lines.flatMap((l) => l.spans.map((s) => s.fontSize)), size);
   if (lines.length < 2) {
-    if (pagePitch > 0 && pagePitch >= size * 1.05 && pagePitch <= size * 2) {
+    if (pagePitch > 0 && pagePitch >= largest * 1.05 && pagePitch <= size * 2) {
       return { lineSpacing: pagePitch / size, lineRule: 'exact' };
     }
     return { lineSpacing: 1.15, lineRule: 'atLeast' };

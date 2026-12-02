@@ -217,16 +217,17 @@ export function normalizeOcrBullets(spans: readonly PrimitiveTextSpan[]): Primit
   });
 }
 
-/** OCR 结果和原生文字合并时，位置重叠的原生片段优先保留 */
+/** OCR 结果和原生文字合并时，位置重叠的原生片段优先保留；旋转水印的大外接框不遮挡正文 */
 export function mergeOcrSpans(
   native: readonly PrimitiveTextSpan[],
   ocr: readonly PrimitiveTextSpan[],
 ): PrimitiveTextSpan[] {
   if (native.length === 0) return [...ocr];
+  const blocking = native.filter((n) => n.rotation < 1 || n.rotation > 359);
   const kept = ocr.filter((o) => {
     const ocx = o.bbox.x + o.bbox.width / 2;
     const ocy = o.bbox.y + o.bbox.height / 2;
-    return !native.some(
+    return !blocking.some(
       (n) =>
         ocx >= n.bbox.x &&
         ocx <= n.bbox.x + n.bbox.width &&

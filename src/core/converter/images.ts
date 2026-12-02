@@ -9,6 +9,7 @@ import type {
   PageReport,
 } from '../contracts/report.ts';
 import type { PdfSession } from '../pdf/extractor.ts';
+import { zipBlobs } from '../util/zip.ts';
 
 const JPEG_QUALITY = 0.9;
 const MIME: Record<PageImageFormat, string> = { png: 'image/png', jpeg: 'image/jpeg' };
@@ -17,6 +18,12 @@ const EXTENSION: Record<PageImageFormat, string> = { png: 'png', jpeg: 'jpg' };
 export interface PageImage {
   readonly index: number;
   readonly data: Uint8Array;
+}
+
+/** 零拷贝渲染产物：直接持有每页 Blob，避免整批转 Uint8Array 占用常驻堆内存 */
+export interface PageImageBlob {
+  readonly index: number;
+  readonly blob: Blob;
 }
 
 /** PDF 的坐标单位是 1/72 英寸，DPI 除以 72 就是 pdf.js 的渲染倍率 */
@@ -67,6 +74,40 @@ export function packPageImages(
   };
 }
 
+/**
+ * 零拷贝打包页 Blob：单页直接返回原 Blob，多页走 zipBlobs 直接引用每页 Blob，
+ * 避免 Uint8Array + zipSync 造成双倍峰值堆内存。
+ */
+export async function packPageImageBlobs(
+  images: readonly PageImageBlob[],
+  totalPages: number,
+  baseName: string,
+  format: PageImageFormat,
+): Promise<ConversionOutput> {
+  if (images.length === 1) {
+    const only = images[0];
+    const mime = MIME[format];
+    const blob = only.blob.type === mime ? only.blob : only.blob.slice(0, only.blob.size, mime);
+    return {
+      kind: 'image',
+      blob,
+      fileName:
+        totalPages === 1
+          ? `${baseName}.${EXTENSION[format]}`
+          : pageImageName(baseName, only.index, totalPages, format),
+    };
+  }
+  const entries = images.map((image) => ({
+    name: pageImageName(baseName, image.index, totalPages, format),
+    blob: image.blob,
+  }));
+  return {
+    kind: 'image-bundle',
+    blob: await zipBlobs(entries),
+    fileName: `${baseName}.images.zip`,
+  };
+}
+
 export interface RenderCallbacks {
   /** 取消了就抛 */
   readonly check: () => void;
@@ -83,12 +124,12 @@ export async function renderPageImages(
   pageIndices: readonly number[],
   options: ConvertOptions,
   callbacks: RenderCallbacks,
-): Promise<PageImage[]> {
+): Promise<PageImageBlob[]> {
   const format = options.pageImageFormat;
   const scale = dpiToScale(options.pageImageDpi);
   const encode: ImageEncodeOptions =
     format === 'jpeg' ? { type: MIME.jpeg, quality: JPEG_QUALITY } : { type: MIME.png };
-  const images: PageImage[] = [];
+  const images: PageImageBlob[] = [];
   const total = pageIndices.length;
 
   for (const [k, i] of pageIndices.entries()) {
@@ -105,10 +146,13 @@ export async function renderPageImages(
     const rendered = await session.renderPage(i, scale);
     session.releasePage(i);
     if (rendered === null) continue;
-    const blob = await rendered.canvas.convertToBlob(encode);
-    rendered.canvas.width = 0;
-    rendered.canvas.height = 0;
-    images.push({ index: i, data: new Uint8Array(await blob.arrayBuffer()) });
+    try {
+      const blob = await rendered.canvas.convertToBlob(encode);
+      images.push({ index: i, blob });
+    } finally {
+      rendered.canvas.width = 0;
+      rendered.canvas.height = 0;
+    }
   }
 
   if (images.length === 0) throw new Error('no page could be rendered');
@@ -118,7 +162,7 @@ export async function renderPageImages(
 /** 图片模式的报告：每页一张图，没有文字统计；警告按页归位，没渲染出来的页归到文档级 */
 export function buildImageReport(
   fileName: string,
-  images: readonly PageImage[],
+  images: readonly (PageImage | PageImageBlob)[],
   warnings: readonly ConversionWarning[],
   durations: Readonly<Record<string, number>>,
   totalDurationMs: number,

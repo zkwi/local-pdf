@@ -32,6 +32,12 @@ export default defineConfig({
       'decode-named-character-reference': fileURLToPath(
         new URL('./node_modules/decode-named-character-reference/index.js', import.meta.url),
       ),
+      // PaddleOCR.js 按 ADR 006 固定走 worker:true，预打包的 worker-entry-*.js 已自带这两个库；
+      // SDK 主入口里的顶层静态导入只在直连模式用到，指向空 stub 消除 ~10.4 MB 重复块与 fs/path/crypto 告警
+      '@techstark/opencv-js': fileURLToPath(
+        new URL('./src/core/ocr/empty-stub.ts', import.meta.url),
+      ),
+      'clipper-lib': fileURLToPath(new URL('./src/core/ocr/empty-stub.ts', import.meta.url)),
     },
   },
   worker: {
@@ -48,9 +54,6 @@ export default defineConfig({
     // 预构建会把 import.meta.url 指到 .vite/deps 下，相对路径就找不到了，必须排除。
     exclude: ['@paddleocr/paddleocr-js'],
     include: [
-      // 被排除的包自己的 CommonJS 依赖要单独列出来预构建，否则 dev 里拿不到默认导出
-      '@paddleocr/paddleocr-js > clipper-lib',
-      '@paddleocr/paddleocr-js > @techstark/opencv-js',
       // 这些只在转换 Worker 里用到；提前列出来，避免首次转换途中发现新依赖而触发整页重载
       'pdfjs-dist',
       'pdfjs-dist/build/pdf.worker.mjs',

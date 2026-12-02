@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_OPTIONS } from '../src/core/contracts/options.ts';
+import type { PrimitiveDocument, PrimitivePage } from '../src/core/contracts/primitives.ts';
 import type {
   SemanticBlock,
   SemanticDocument,
   SemanticRun,
 } from '../src/core/contracts/semantic.ts';
+import { analyzeDocument } from '../src/core/layout/analyze.ts';
 import { packMarkdown } from '../src/core/markdown/bundle.ts';
 import { buildMdast, runsToPhrasing, writeMarkdown } from '../src/core/markdown/writer.ts';
+import { buildSemanticDocument } from '../src/core/semantic/build.ts';
+import { line } from './helpers.ts';
 
 const run = (text: string, extra: Partial<SemanticRun> = {}): SemanticRun => ({
   text,
@@ -138,6 +143,87 @@ describe('writeMarkdown', () => {
       asset: 'page-001-image-1.png',
       bbox: { x: 72, y: 90 },
     });
+  });
+
+  it('端到端：中文/括号/圆圈列表不重复输出编号，紧邻的无序与有序列表拆分为两个列表', async () => {
+    const page: PrimitivePage = {
+      index: 0,
+      width: 595,
+      height: 842,
+      rotation: 0,
+      ocrApplied: false,
+      images: [],
+      segments: [],
+      links: [],
+      textHealth: {
+        charCount: 60,
+        printableRatio: 1,
+        replacementRatio: 0,
+        imageCoverage: 0,
+        textCoverage: 0.2,
+        suspicious: false,
+        hiddenText: false,
+      },
+      spans: [
+        line('（1）第一条内容', 72, 100, 120),
+        line('① 圆圈编号', 72, 118, 100),
+        line('• 无序甲', 72, 136, 90),
+        line('1. 有序乙', 72, 154, 90),
+      ],
+    };
+    const primitive: PrimitiveDocument = {
+      metadata: { pageCount: 1, sourceFileName: 'lists.pdf' },
+      pages: [page],
+    };
+    const layout = analyzeDocument(primitive, new Map(), DEFAULT_OPTIONS);
+    const semantic = buildSemanticDocument(layout, primitive.metadata, DEFAULT_OPTIONS);
+    const md = await writeMarkdown(semantic);
+
+    expect(md.markdown).toContain('- （1）第一条内容');
+    expect(md.markdown).not.toContain('（1） （1）');
+    expect(md.markdown).toContain('- ① 圆圈编号');
+    expect(md.markdown).not.toContain('① ①');
+    expect(md.markdown).toContain('- 无序甲');
+    expect(md.markdown).toContain('1. 有序乙');
+  });
+
+  it('空白页后按 origin.pageIndex 同步 <!-- page: N --> 避免页码整体偏移', async () => {
+    const makePage = (index: number, spans: PrimitivePage['spans']): PrimitivePage => ({
+      index,
+      width: 595,
+      height: 842,
+      rotation: 0,
+      ocrApplied: false,
+      images: [],
+      segments: [],
+      links: [],
+      textHealth: {
+        charCount: spans.reduce((s, sp) => s + sp.text.length, 0),
+        printableRatio: 1,
+        replacementRatio: 0,
+        imageCoverage: 0,
+        textCoverage: 0.1,
+        suspicious: false,
+        hiddenText: false,
+      },
+      spans,
+    });
+    const primitive: PrimitiveDocument = {
+      metadata: { pageCount: 3, sourceFileName: 'blank-first.pdf' },
+      pages: [
+        makePage(0, []),
+        makePage(1, [line('第二页正文内容', 72, 100, 160, { pageIndex: 1 })]),
+        makePage(2, [line('第三页正文内容', 72, 100, 160, { pageIndex: 2 })]),
+      ],
+    };
+    const layout = analyzeDocument(primitive, new Map(), DEFAULT_OPTIONS);
+    const semantic = buildSemanticDocument(layout, primitive.metadata, DEFAULT_OPTIONS);
+    const md = await writeMarkdown(semantic);
+
+    expect(md.markdown).toContain('<!-- page: 2 -->\n\n第二页正文内容');
+    expect(md.markdown).toContain('<!-- page: 3 -->\n\n第三页正文内容');
+    expect(md.markdown).not.toContain('<!-- page: 1 -->\n\n第二页正文内容');
+    expect(md.manifest.pages.map((p) => p.index)).toEqual([1, 2]);
   });
 });
 

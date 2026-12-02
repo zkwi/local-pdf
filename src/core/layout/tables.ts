@@ -9,7 +9,7 @@ import { buildLines } from './lines.ts';
 const RULE_TOLERANCE = 2.5;
 /** 判断线段是否覆盖某区间时允许的缺口（pt） */
 const COVER_TOLERANCE = 3;
-/** 单元格内文字判定的内缩（pt），避免贴边文字被判到隔壁 */
+/** 表格外缘文字判定的容差（pt），内部边界用半开区间避免贴边文字重复归入相邻两格 */
 const CELL_INSET = 1;
 
 export interface Rule {
@@ -60,9 +60,21 @@ function covers(rule: Rule, from: number, to: number): boolean {
   return rule.start <= from + COVER_TOLERANCE && rule.end >= to - COVER_TOLERANCE;
 }
 
+function overlapsSpan(rule: Rule, from: number, to: number): boolean {
+  const overlap = Math.min(rule.end, to) - Math.max(rule.start, from);
+  return overlap > Math.min(COVER_TOLERANCE, (to - from) * 0.5);
+}
+
 function hasRuleAt(rules: readonly Rule[], position: number, from: number, to: number): boolean {
   return rules.some(
     (r) => Math.abs(r.position - position) <= RULE_TOLERANCE && covers(r, from, to),
+  );
+}
+
+/** 区间内存在任意局部横线（即便未横跨全部 colSpan 列）即阻断向下合并 */
+function hasAnyRuleAt(rules: readonly Rule[], position: number, from: number, to: number): boolean {
+  return rules.some(
+    (r) => Math.abs(r.position - position) <= RULE_TOLERANCE && overlapsSpan(r, from, to),
   );
 }
 
@@ -176,6 +188,7 @@ function buildTable(
     new Array<boolean>(nCols).fill(false),
   );
   const cells: TableCell[] = [];
+  const tableConsumed: string[] = [];
   let borderedEdges = 0;
   let totalEdges = 0;
 
@@ -186,6 +199,7 @@ function buildTable(
       let colSpan = 1;
       while (
         c + colSpan < nCols &&
+        !occupied[r][c + colSpan] &&
         !hasRuleAt(vRules, colLines[c + colSpan], rowLines[r], rowLines[r + 1])
       ) {
         colSpan++;
@@ -193,7 +207,7 @@ function buildTable(
       let rowSpan = 1;
       while (
         r + rowSpan < nRows &&
-        !hasRuleAt(hRules, rowLines[r + rowSpan], colLines[c], colLines[c + colSpan])
+        !hasAnyRuleAt(hRules, rowLines[r + rowSpan], colLines[c], colLines[c + colSpan])
       ) {
         rowSpan++;
       }
@@ -222,7 +236,18 @@ function buildTable(
         rowSpan,
         colSpan,
         bbox: cellBox,
-        lines: collectCellLines(spans, cellBox, consumed),
+        lines: collectCellLines(
+          spans,
+          cellBox,
+          {
+            firstRow: r === 0,
+            lastRow: r + rowSpan === nRows,
+            firstCol: c === 0,
+            lastCol: c + colSpan === nCols,
+          },
+          consumed,
+          tableConsumed,
+        ),
       });
     }
   }
@@ -232,8 +257,7 @@ function buildTable(
   const raster = hRules.every((r) => r.raster === true) && vRules.every((r) => r.raster === true);
   const filled = cells.filter((cell) => cell.lines.length > 0).length / cells.length;
   if (!hasText || (raster && cells.length >= RASTER_MIN_CELLS && filled < RASTER_MIN_FILLED)) {
-    for (const cell of cells)
-      for (const line of cell.lines) for (const id of line.spanIds) consumed.delete(id);
+    for (const id of tableConsumed) consumed.delete(id);
     return null;
   }
 
@@ -257,22 +281,37 @@ function buildTable(
   };
 }
 
+interface CellEdges {
+  readonly firstRow: boolean;
+  readonly lastRow: boolean;
+  readonly firstCol: boolean;
+  readonly lastCol: boolean;
+}
+
 function collectCellLines(
   spans: readonly PrimitiveTextSpan[],
   cell: BBox,
+  edges: CellEdges,
   consumed: Set<string>,
+  tableConsumed: string[],
 ): TextLine[] {
+  const x0 = edges.firstCol ? cell.x - CELL_INSET : cell.x;
+  const x1 = edges.lastCol ? cell.x + cell.width + CELL_INSET : cell.x + cell.width;
+  const y0 = edges.firstRow ? cell.y - CELL_INSET : cell.y;
+  const y1 = edges.lastRow ? cell.y + cell.height + CELL_INSET : cell.y + cell.height;
+
   const inside = spans.filter((s) => {
+    if (consumed.has(s.id)) return false;
     const cx = s.bbox.x + s.bbox.width / 2;
     const cy = s.bbox.y + s.bbox.height / 2;
-    return (
-      cx >= cell.x - CELL_INSET &&
-      cx <= cell.x + cell.width + CELL_INSET &&
-      cy >= cell.y - CELL_INSET &&
-      cy <= cell.y + cell.height + CELL_INSET
-    );
+    const inX = edges.lastCol ? cx >= x0 && cx <= x1 : cx >= x0 && cx < x1;
+    const inY = edges.lastRow ? cy >= y0 && cy <= y1 : cy >= y0 && cy < y1;
+    return inX && inY;
   });
   if (inside.length === 0) return [];
-  for (const s of inside) consumed.add(s.id);
+  for (const s of inside) {
+    consumed.add(s.id);
+    tableConsumed.push(s.id);
+  }
   return buildLines(inside).lines;
 }

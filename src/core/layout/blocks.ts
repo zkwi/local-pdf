@@ -18,6 +18,11 @@ export interface BlockContext {
   /** 本页所有正文行；判断某行同一高度上有没有别的行时用（分栏切分后区域里看不到隔壁栏） */
   readonly pageLines?: readonly TextLine[];
   /**
+   * 对齐判定用的左边界：没有左侧并排区域（非分栏）时是本页文字的左边界，
+   * 避免独立成区的居中标题/右对齐落款因 regionLeft 贴着自己而被误判成左对齐
+   */
+  readonly lineLeft?: number;
+  /**
    * 这个区域的行应该排满到哪：没有并排区域时是本页文字的右边界。
    * 区域只有两三行短行时，最长的那行按区域自己的宽度永远"不短"，"地点：××"就会和下一行粘住
    */
@@ -45,6 +50,7 @@ export function buildBlocksForRegion(region: Region, ctx: BlockContext): LayoutB
   if (lines.length === 0) return [];
 
   const regionLeft = Math.min(...lines.map((l) => l.bbox.x));
+  const alignLeft = ctx.lineLeft !== undefined ? Math.min(regionLeft, ctx.lineLeft) : regionLeft;
   const regionRight = Math.max(...lines.map((l) => right(l.bbox)), ctx.lineRight ?? 0);
   const gaps: number[] = [];
   for (let i = 1; i < lines.length; i++) gaps.push(lines[i].baseline - lines[i - 1].baseline);
@@ -78,7 +84,7 @@ export function buildBlocksForRegion(region: Region, ctx: BlockContext): LayoutB
     );
 
   return groups.map((group) =>
-    classify(group, ctx, regionLeft, regionRight, group.some(hasRowSibling)),
+    classify(group, ctx, regionLeft, alignLeft, regionRight, group.some(hasRowSibling)),
   );
 }
 
@@ -148,6 +154,7 @@ function classify(
   group: readonly TextLine[],
   ctx: BlockContext,
   regionLeft: number,
+  alignLeft: number,
   regionRight: number,
   rowSibling: boolean,
 ): LayoutBlock {
@@ -197,7 +204,13 @@ function classify(
   }
 
   if (headingLevel !== null) {
-    return { kind: 'heading', meta, level: headingLevel, lines: [...group] };
+    return {
+      kind: 'heading',
+      meta,
+      level: headingLevel,
+      lines: [...group],
+      alignment: detectAlignment(group, alignLeft, regionRight),
+    };
   }
 
   return {
@@ -205,7 +218,7 @@ function classify(
     meta,
     lines: [...group],
     firstLineIndent: first.bbox.x - regionLeft,
-    alignment: detectAlignment(group, regionLeft, regionRight),
+    alignment: detectAlignment(group, alignLeft, regionRight),
   };
 }
 

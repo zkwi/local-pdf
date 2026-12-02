@@ -155,15 +155,37 @@ function buildRowTable(
   };
   const centerY = (s: PrimitiveTextSpan): number => s.bbox.y + s.bbox.height / 2;
 
-  // 行带：相邻横线之间各一带；第一条线上方贴着的一行当表头带
-  const bands: { y0: number; y1: number }[] = [];
+  // 行带：相邻横线之间各一带；第一条线上方只有真正含 ≥2 单元格的多列行才当表头，避免吞掉单列表题
+  const rows: CellRun[][] = [];
   const above = spans.filter((s) => inX(s) && centerY(s) < top && centerY(s) >= top - HEADER_REACH);
-  if (above.length > 0) bands.push({ y0: top - HEADER_REACH, y1: top });
+  if (above.length >= 2) {
+    const aboveLines = buildLines(above).lines;
+    const aboveFont = median(aboveLines.map((l) => l.fontSize)) || 9;
+    const aboveBaselineRows = cluster1D(
+      aboveLines.map((l) => l.baseline),
+      aboveFont * 0.5,
+    )
+      .sort((a, b) => a.value - b.value)
+      .map((c) => mergeRunsVertically(c.indices.flatMap((i) => splitLineIntoRuns(aboveLines[i]))));
+    // 跳过表头上方单独一行的表题（如"表 1 业绩预测"），只保留多列表头行
+    let startIdx = 0;
+    while (startIdx < aboveBaselineRows.length && aboveBaselineRows[startIdx].length < 2) {
+      startIdx++;
+    }
+    const headerRows = aboveBaselineRows.slice(startIdx);
+    if (headerRows.length === 1) {
+      rows.push(headerRows[0]);
+    } else if (headerRows.length > 1) {
+      const mergedHeader = mergeRunsVertically(headerRows.flat());
+      if (mergedHeader.length >= 2) rows.push(mergedHeader);
+    }
+  }
+
+  const bands: { y0: number; y1: number }[] = [];
   for (let i = 0; i + 1 < positions.length; i++)
     bands.push({ y0: positions[i], y1: positions[i + 1] });
 
   // 每个行带 → 若干行（多行文字且每行都有多个单元格时按行拆，否则整带一行）
-  const rows: CellRun[][] = [];
   for (const band of bands) {
     const inside = spans.filter((s) => inX(s) && centerY(s) > band.y0 && centerY(s) < band.y1);
     if (inside.length === 0) continue;
@@ -173,7 +195,9 @@ function buildRowTable(
     const baselineRows = cluster1D(
       lines.map((l) => l.baseline),
       fontSize * 0.5,
-    ).map((c) => c.indices.flatMap((i) => splitLineIntoRuns(lines[i])));
+    )
+      .sort((a, b) => a.value - b.value)
+      .map((c) => c.indices.flatMap((i) => splitLineIntoRuns(lines[i])));
     const multiCell = baselineRows.filter((runs) => runs.length >= 2).length;
     if (baselineRows.length > 1 && multiCell >= baselineRows.length * 0.6) {
       for (const runs of baselineRows) rows.push(mergeRunsVertically(runs));
@@ -235,22 +259,42 @@ function buildRowTable(
 
   const nCols = columns.length;
   const sortedCols = order.map((i) => columns[i]);
+  // 列区间交错时中点可能倒置，按单调递增夹紧在 [stack.x0, stack.x1] 内确保每列宽度为正
+  const minColWidth = Math.min(4, Math.max(0.5, (stack.x1 - stack.x0) / Math.max(1, nCols * 2)));
   const boundaries: number[] = [stack.x0];
   for (let i = 0; i + 1 < sortedCols.length; i++) {
-    boundaries.push((sortedCols[i].x1 + sortedCols[i + 1].x0) / 2);
+    const raw = (sortedCols[i].x1 + sortedCols[i + 1].x0) / 2;
+    const lo = boundaries[boundaries.length - 1] + minColWidth;
+    const hi = stack.x1 - minColWidth * (sortedCols.length - 1 - i);
+    boundaries.push(Math.min(Math.max(raw, lo), Math.max(lo, hi)));
   }
-  boundaries.push(stack.x1);
+  boundaries.push(Math.max(stack.x1, boundaries[boundaries.length - 1] + minColWidth));
 
   const cells: TableCell[] = [];
-  const cellSeen = new Set<string>();
+  const cellIndex = new Map<string, number>();
   rows.forEach((row, r) => {
     for (const run of row) {
       const col = rank.get(runColumn.get(run) ?? -1);
       if (col === undefined) continue;
       const key = `${r}:${col}`;
-      if (cellSeen.has(key)) continue;
-      cellSeen.add(key);
+      const existingIdx = cellIndex.get(key);
+      if (existingIdx !== undefined) {
+        // 冲突 run 合并进同格，避免丢字或遗漏进 consumed 逃逸到表外
+        const existing = cells[existingIdx];
+        const mergedLines = buildLines([
+          ...existing.lines.flatMap((l) => l.spans),
+          ...run.lines.flatMap((l) => l.spans),
+        ]).lines;
+        const bbox = unionBBox(mergedLines.map((l) => l.bbox));
+        cells[existingIdx] = {
+          ...existing,
+          bbox: makeBBox(boundaries[col], bbox.y, boundaries[col + 1], bbox.y + bbox.height),
+          lines: mergedLines,
+        };
+        continue;
+      }
       const bbox = unionBBox(run.lines.map((l) => l.bbox));
+      cellIndex.set(key, cells.length);
       cells.push({
         row: r,
         col,

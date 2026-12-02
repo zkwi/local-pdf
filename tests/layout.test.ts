@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_OPTIONS } from '../src/core/contracts/options.ts';
+import type { PrimitiveDocument } from '../src/core/contracts/primitives.ts';
+import { analyzeDocument } from '../src/core/layout/analyze.ts';
 import { buildLines } from '../src/core/layout/lines.ts';
 import { segmentRegions } from '../src/core/layout/regions.ts';
 import { buildBlocksForRegion } from '../src/core/layout/blocks.ts';
 import { detectHeadersFooters } from '../src/core/layout/header-footer.ts';
-import { line, span } from './helpers.ts';
+import { linesToRuns } from '../src/core/semantic/build.ts';
+import { hRule, line, span, vRule } from './helpers.ts';
 
 describe('buildLines', () => {
   it('同一基线的 span 合成一行', () => {
@@ -31,6 +35,24 @@ describe('buildLines', () => {
       span({ text: 'A', x: 72, baseline: 100 }),
     ]);
     expect(lines.map((l) => l.text)).toEqual(['A', 'B']);
+  });
+
+  it('保留两非空西文 span 间的显式空格 span（紧凑 0.18em 字距不粘词），且不误伤中文', () => {
+    const { lines } = buildLines([
+      span({ text: 'Hello', x: 72, baseline: 100, width: 25, fontSize: 10 }),
+      span({ text: ' ', x: 97, baseline: 100, width: 1.8, fontSize: 10 }),
+      span({ text: 'world', x: 98.8, baseline: 100, width: 25, fontSize: 10, bold: true }),
+      span({ text: '中文', x: 72, baseline: 120, width: 20, fontSize: 10 }),
+      span({ text: ' ', x: 92, baseline: 120, width: 1.8, fontSize: 10 }),
+      span({ text: '正文', x: 93.8, baseline: 120, width: 20, fontSize: 10 }),
+    ]);
+    expect(lines[0].text).toBe('Hello world');
+    expect(
+      linesToRuns([lines[0]])
+        .map((r) => r.text)
+        .join(''),
+    ).toBe('Hello world');
+    expect(lines[1].text).toBe('中文正文');
   });
 });
 
@@ -565,5 +587,94 @@ describe('OCR 页：本页自己的正文字号', () => {
       true,
     );
     expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'paragraph', 'paragraph']);
+  });
+});
+
+describe('analyzeDocument：半消费行与加权字号众数', () => {
+  it('与表格同基线的半消费行只保留表外未消费 spans，不把表内文字重复留在正文', () => {
+    const primitive: PrimitiveDocument = {
+      metadata: { pageCount: 1, sourceFileName: 'partial.pdf' },
+      pages: [
+        {
+          index: 0,
+          width: 595,
+          height: 842,
+          rotation: 0,
+          ocrApplied: false,
+          images: [],
+          links: [],
+          textHealth: {
+            charCount: 30,
+            printableRatio: 1,
+            replacementRatio: 0,
+            imageCoverage: 0,
+            textCoverage: 0.1,
+            suspicious: false,
+            hiddenText: false,
+          },
+          segments: [
+            hRule(100, 100, 260),
+            hRule(130, 100, 260),
+            hRule(160, 100, 260),
+            vRule(100, 100, 160),
+            vRule(180, 100, 160),
+            vRule(260, 100, 160),
+          ],
+          spans: [
+            // 与表内第 1 行同一基线且紧挨着（间距 < 18pt），buildLines 会先合成一行，
+            // 表内两格消费前两个 span 后，正文只能保留“表外备注”
+            span({ text: '格1', x: 110, baseline: 120, width: 40 }),
+            span({ text: '格2', x: 190, baseline: 120, width: 65 }),
+            span({ text: '表外备注', x: 266, baseline: 120, width: 50 }),
+            span({ text: '格3', x: 110, baseline: 150, width: 40 }),
+            span({ text: '格4', x: 190, baseline: 150, width: 40 }),
+          ],
+        },
+      ],
+    };
+    const doc = analyzeDocument(primitive, new Map(), DEFAULT_OPTIONS);
+    const page = doc.pages[0];
+    expect(page.blocks.filter((b) => b.kind === 'table')).toHaveLength(1);
+    const bodyText = page.blocks
+      .filter((b) => b.kind !== 'table' && 'lines' in b)
+      .flatMap((b) => ('lines' in b ? b.lines.map((l) => l.text) : []))
+      .join(' ');
+    expect(bodyText).toContain('表外备注');
+    expect(bodyText).not.toContain('格1');
+    expect(bodyText).not.toContain('格2');
+  });
+
+  it('按字数加权计算正文字号众数', () => {
+    const primitive: PrimitiveDocument = {
+      metadata: { pageCount: 1, sourceFileName: 'sizes.pdf' },
+      pages: [
+        {
+          index: 0,
+          width: 595,
+          height: 842,
+          rotation: 0,
+          ocrApplied: false,
+          images: [],
+          segments: [],
+          links: [],
+          textHealth: {
+            charCount: 100,
+            printableRatio: 1,
+            replacementRatio: 0,
+            imageCoverage: 0,
+            textCoverage: 0.2,
+            suspicious: false,
+            hiddenText: false,
+          },
+          spans: [
+            line('大标题', 72, 80, 100, { fontSize: 20 }),
+            line('这是一段较长的正文内容用来测试加权字号众数估计', 72, 120, 350, { fontSize: 11 }),
+            line('这是第二段较长的正文内容同样使用十一磅字号排版', 72, 140, 350, { fontSize: 11 }),
+          ],
+        },
+      ],
+    };
+    const doc = analyzeDocument(primitive, new Map(), DEFAULT_OPTIONS);
+    expect(doc.bodyFontSize).toBe(11);
   });
 });

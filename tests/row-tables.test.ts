@@ -147,3 +147,79 @@ describe('detectRowRuledTables：长度悬殊的横线不叠在一起', () => {
     expect(tables).toHaveLength(0);
   });
 });
+
+describe('detectRowRuledTables：边界质量修复', () => {
+  it('不吞掉三线表上方 26pt 内的单列表题', () => {
+    const segments = [hRule(100, 72, 400), hRule(120, 72, 400), hRule(170, 72, 400)];
+    const spans = [
+      // 第一条线上方单列表题（距离 15pt < HEADER_REACH 26pt）
+      span({ text: '表 1 业绩预测', x: 72, baseline: 85, width: 80 }),
+      // 表头放在第一、二条线之间
+      span({ text: '年份', x: 72, baseline: 112, width: 30 }),
+      span({ text: '营收', x: 220, baseline: 112, width: 30 }),
+      span({ text: '利润', x: 340, baseline: 112, width: 30 }),
+      // 数据两行
+      span({ text: '2025', x: 72, baseline: 138, width: 30 }),
+      span({ text: '100', x: 220, baseline: 138, width: 25 }),
+      span({ text: '20', x: 340, baseline: 138, width: 20 }),
+      span({ text: '2026', x: 72, baseline: 156, width: 30 }),
+      span({ text: '120', x: 220, baseline: 156, width: 25 }),
+      span({ text: '25', x: 340, baseline: 156, width: 20 }),
+    ];
+    const consumed = new Set<string>();
+    const tables = detectRowRuledTables(segments, spans, 0, order(), consumed);
+    expect(tables).toHaveLength(1);
+    expect(tables[0].rows).toBe(3);
+    // 表题未被吞入表格，仍留给正文
+    expect(consumed.has(spans[0].id)).toBe(false);
+    const allCellText = tables[0].cells.flatMap((c) => c.lines.map((l) => l.text)).join(' ');
+    expect(allCellText).not.toContain('表 1 业绩预测');
+  });
+
+  it('同格冲突的 run 合并进该格并计入 consumed，且列界单调不出现负列宽', () => {
+    const segments = [hRule(100, 72, 420), hRule(120, 72, 420), hRule(360, 72, 420)];
+    const spans: ReturnType<typeof span>[] = [
+      // 表头决定三列：col0 [72, 155], col1 [200, 220], col2 [240, 265]
+      span({ text: '较长的第一列表头名', x: 72, baseline: 112, width: 83 }),
+      span({ text: '指标', x: 200, baseline: 112, width: 20 }),
+      span({ text: '数值', x: 240, baseline: 112, width: 25 }),
+    ];
+    // 构造 12 行数据：
+    // - r=0：同一列（col0）出现两个分隔的 run（[72, 96] 与 [120, 144] 均落入 col0），1 次冲突 < 10% 阈值
+    // - r=11：最后一行 col0 文本极宽（x=72..265，与 col1/col2 区间交错），未夹紧时中点会倒置出负列宽
+    for (let r = 0; r < 12; r++) {
+      const y = 136 + r * 18;
+      if (r === 0) {
+        spans.push(
+          span({ text: '主名', x: 72, baseline: y, width: 24 }),
+          span({ text: '附注', x: 120, baseline: y, width: 24 }),
+          span({ text: 'B0', x: 200, baseline: y, width: 20 }),
+          span({ text: '100', x: 240, baseline: y, width: 25 }),
+        );
+      } else if (r === 11) {
+        spans.push(
+          span({ text: '跨列宽汇总说明文字一直延伸到最右列', x: 72, baseline: y, width: 193 }),
+        );
+      } else {
+        spans.push(
+          span({ text: `项${r}`, x: 72, baseline: y, width: 24 }),
+          span({ text: `B${r}`, x: 200, baseline: y, width: 20 }),
+          span({ text: String(r * 10), x: 240, baseline: y, width: 25 }),
+        );
+      }
+    }
+    const consumed = new Set<string>();
+    const tables = detectRowRuledTables(segments, spans, 0, order(), consumed);
+    expect(tables).toHaveLength(1);
+    const t = tables[0];
+    // 所有列宽严格为正，绝无负列宽
+    expect(t.columnWidths.every((w) => w > 0)).toBe(true);
+    // 冲突行（r=1，表头为 r=0）的两个 run 都被合并进 (1, 0) 且全部标记 consumed
+    const conflictCell = t.cells.find((c) => c.row === 1 && c.col === 0);
+    const conflictText = conflictCell?.lines.map((l) => l.text).join(' ') ?? '';
+    expect(conflictText).toContain('主名');
+    expect(conflictText).toContain('附注');
+    const noteSpan = spans.find((s) => s.text === '附注')!;
+    expect(consumed.has(noteSpan.id)).toBe(true);
+  });
+});

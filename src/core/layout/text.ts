@@ -30,23 +30,36 @@ export interface SpanLike {
 /**
  * 行内 span 拼接：只有西文之间的明显间距才补空格；
  * 任一侧是 CJK 时不补，除非间距大到接近一个全角字符宽（多为制表位）。
+ * 若两非空 span 之间原本有显式空白 span，非 CJK 边界即使字距紧凑也保留空格。
  */
-export function needsSpaceBetween(leftText: string, prev: SpanLike, next: SpanLike): boolean {
+export function needsSpaceBetween(
+  leftText: string,
+  prev: SpanLike,
+  next: SpanLike,
+  explicitSpace = false,
+): boolean {
   if (leftText === '' || next.text === '') return false;
   if (/\s$/.test(leftText) || /^\s/.test(next.text)) return false;
 
   const gap = next.bbox.x - (prev.bbox.x + prev.bbox.width);
   const em = Math.min(prev.fontSize, next.fontSize) || next.fontSize || 10;
   const cjkBoundary = isCjkChar(lastChar(leftText)) || isCjkChar(firstChar(next.text));
+  if (explicitSpace && !cjkBoundary) return gap > -em * 0.05;
   const threshold = cjkBoundary ? em * 0.9 : em * 0.22;
   return gap > threshold;
 }
 
-export function joinSpans(spans: readonly SpanLike[]): string {
+export function joinSpans(
+  spans: readonly SpanLike[],
+  explicitSpaceBefore?: ReadonlySet<number>,
+): string {
   if (spans.length === 0) return '';
   let out = spans[0].text;
   for (let i = 1; i < spans.length; i++) {
-    out += needsSpaceBetween(out, spans[i - 1], spans[i]) ? ` ${spans[i].text}` : spans[i].text;
+    const explicit = explicitSpaceBefore?.has(i) === true;
+    out += needsSpaceBetween(out, spans[i - 1], spans[i], explicit)
+      ? ` ${spans[i].text}`
+      : spans[i].text;
   }
   return out;
 }
@@ -95,8 +108,10 @@ export function endsSentence(text: string): boolean {
 
 // 圆点方块类符号后面紧跟中文也算（"•若中考…"），横线类必须有空格，免得把破折号开头的行当列表
 const BULLET_MARKERS = /^(?:([•·▪◦‣⁃●○■□∙])(?:\s+|(?=[㐀-鿿（【「]))|([*–—-])\s+)/;
+// ASCII 点/右括号形式的编号后面必须跟空白或中文字符/中文括号，
+// 避免把 "3.14"、"0.8%"、"U.S."、"e.g." 误拆成编号并吞掉前缀；同时保留对公文 "1.项目对象" 的兼容
 const ORDERED_MARKERS =
-  /^(\(?\d+(\.\d+)*[.)）、]|\(?[a-zA-Z][.)）]|[①-⑳]|[一二三四五六七八九十百]+[、.)]|（\d+）|\(\d+\))\s*/;
+  /^(?:(\d+(?:\.\d+)*[.)]|[a-zA-Z][.)])(?:\s+|(?=[㐀-鿿（【「《“]))|(\d+(?:\.\d+)*[）、]|[a-zA-Z]）|[①-⑳]|[一二三四五六七八九十百]+[、.)]|（\d+）|\(\d+\)|\([a-zA-Z]\))\s*)/;
 
 export interface ListMarker {
   readonly ordered: boolean;
@@ -126,7 +141,7 @@ export function matchListMarker(text: string): ListMarker | null {
   }
   const ordered = ORDERED_MARKERS.exec(text);
   if (ordered !== null) {
-    const marker = ordered[1];
+    const marker = ordered[1] ?? ordered[2];
     // "2013." 这种年份不算编号，"1." 这种才算
     if (/^\d{4}[.)]/.test(marker)) return null;
     return {

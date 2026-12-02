@@ -44,6 +44,7 @@ export interface SemanticHeading {
   readonly kind: 'heading';
   readonly level: 1 | 2 | 3 | 4;
   readonly runs: readonly SemanticRun[];
+  readonly alignment?: 'left' | 'center' | 'right' | 'justify';
   /** 量出来的段后距；原文里标题前后的空白已经在相邻块的间距里，不再另加 */
   readonly spaceAfterPt?: number;
   readonly sourceElementIds: readonly string[];

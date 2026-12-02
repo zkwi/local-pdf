@@ -10,10 +10,9 @@ import type {
 import type { ConvertOptions } from '../contracts/options.ts';
 import type { PrimitiveDocument, PrimitivePage } from '../contracts/primitives.ts';
 import { bottom, contains, overlapRatio1D, right, unionBBox } from '../geometry/bbox.ts';
-import { mode } from '../geometry/stats.ts';
 import { buildBlocksForRegion } from './blocks.ts';
 import { detectHeadersFooters } from './header-footer.ts';
-import { buildLines } from './lines.ts';
+import { buildLines, makeLine } from './lines.ts';
 import type { ColumnGutter } from './lines.ts';
 import { segmentRegions } from './regions.ts';
 import { detectRowRuledTables } from './row-tables.ts';
@@ -153,21 +152,39 @@ function runningTextSizes(lines: readonly TextLine[]): number[] {
  */
 function estimateBodyFontSize(doc: PrimitiveDocument): number {
   const native = doc.pages.filter((p) => !p.ocrApplied && !p.textHealth.hiddenText);
-  const nativeSizes = collectSizes(native);
-  const sizes = nativeSizes.length >= MIN_NATIVE_SAMPLE ? nativeSizes : collectSizes(doc.pages);
-  const value = mode(sizes, 0.5);
+  const nativeStats = weightedFontSizeMode(native);
+  const value =
+    nativeStats.totalWeight >= MIN_NATIVE_SAMPLE
+      ? nativeStats.size
+      : weightedFontSizeMode(doc.pages).size;
   return value > 0 ? value : 10.5;
 }
 
-function collectSizes(pages: readonly PrimitivePage[]): number[] {
-  const sizes: number[] = [];
+/** 按字数加权直接用 Map 累计众数，避免百页大文档构造百 MB 临时字号数组 */
+function weightedFontSizeMode(
+  pages: readonly PrimitivePage[],
+  bucket = 0.5,
+): { size: number; totalWeight: number } {
+  const counts = new Map<number, number>();
+  let totalWeight = 0;
   for (const page of pages) {
     for (const span of page.spans) {
       const weight = Math.min(40, span.text.trim().length);
-      for (let i = 0; i < weight; i++) sizes.push(span.fontSize);
+      if (weight === 0) continue;
+      totalWeight += weight;
+      const key = Math.round(span.fontSize / bucket) * bucket;
+      counts.set(key, (counts.get(key) ?? 0) + weight);
     }
   }
-  return sizes;
+  let best = 0;
+  let bestCount = -1;
+  for (const [key, count] of counts) {
+    if (count > bestCount || (count === bestCount && key < best)) {
+      best = key;
+      bestCount = count;
+    }
+  }
+  return { size: best, totalWeight };
 }
 
 function analyzePage(
@@ -215,7 +232,20 @@ function analyzePage(
     }
   }
 
-  const flowLines = bodyLines.filter((line) => !line.spanIds.every((id) => consumed.has(id)));
+  // 半消费的行只保留未进表的 spans 重建，避免已进表的文字重复出现在正文里
+  const flowLines: TextLine[] = [];
+  let rebuiltSeq = 0;
+  for (const line of bodyLines) {
+    const remaining = line.spans.filter((s) => !consumed.has(s.id));
+    if (remaining.length === 0) continue;
+    if (remaining.length === line.spans.length) {
+      flowLines.push(line);
+    } else {
+      const spaceIds =
+        line.spaceBeforeSpanIds !== undefined ? new Set(line.spaceBeforeSpanIds) : undefined;
+      flowLines.push(makeLine(remaining, bodyLines.length + rebuiltSeq++, spaceIds));
+    }
+  }
   const {
     regions,
     columnCount,
@@ -251,17 +281,31 @@ function analyzePage(
     pageLines: flowLines,
     textSizes: noisy ? runningTextSizes(flowLines) : undefined,
   };
-  const pageTextRight = Math.max(...flowLines.map((l) => right(l.bbox)));
+  const pageTextLeft =
+    flowLines.length > 0 ? Math.min(...flowLines.map((l) => l.bbox.x)) : undefined;
+  const pageTextRight =
+    flowLines.length > 0 ? Math.max(...flowLines.map((l) => right(l.bbox))) : undefined;
   const blocks: LayoutBlock[] = [];
   for (const region of regions) {
-    // 右边没有并排的区域（不是分栏）时，行应该排满到本页文字的右边界
-    const beside = regions.some(
+    // 右边没有并排的区域（不是分栏）时，行应该排满到本页文字的右边界；
+    // 左右都没有并排区域时，对齐判定参照整页文字的左边界
+    const besideRight = regions.some(
       (o) =>
         o !== region &&
         o.bbox.x >= right(region.bbox) - 1 &&
         overlapRatio1D(o.bbox.y, bottom(o.bbox), region.bbox.y, bottom(region.bbox)) > 0,
     );
-    const regionCtx = beside ? ctx : { ...ctx, lineRight: pageTextRight };
+    const besideLeft = regions.some(
+      (o) =>
+        o !== region &&
+        right(o.bbox) <= region.bbox.x + 1 &&
+        overlapRatio1D(o.bbox.y, bottom(o.bbox), region.bbox.y, bottom(region.bbox)) > 0,
+    );
+    const regionCtx = {
+      ...ctx,
+      ...(besideRight ? {} : { lineRight: pageTextRight }),
+      ...(besideLeft || besideRight ? {} : { lineLeft: pageTextLeft }),
+    };
     blocks.push(...buildBlocksForRegion(region, regionCtx));
     ctx.order = regionCtx.order;
   }

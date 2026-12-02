@@ -1,11 +1,14 @@
 /// <reference lib="webworker" />
 import { convert } from '../core/converter/convert.ts';
+import { OcrEnginePool } from '../core/ocr/pool.ts';
 import { classifyError } from './classify.ts';
 import type { WorkerRequest, WorkerResponse } from './protocol.ts';
 
 const controllers = new Map<string, AbortController>();
 /** 串行处理，避免多份大文档同时占内存 */
 let queue: Promise<void> = Promise.resolve();
+/** 按 (quality, language) 短时复用 OCR 引擎，空闲 60s 自动销毁 */
+const ocrPool = new OcrEnginePool();
 
 const post = (message: WorkerResponse): void => {
   self.postMessage(message);
@@ -39,8 +42,10 @@ self.onmessage = (event: MessageEvent<WorkerRequest>): void => {
         {
           signal: controller.signal,
           onProgress: (progress) => post({ type: 'progress', jobId: request.jobId, progress }),
+          acquireOcrEngine: (options, context) => ocrPool.acquire(options, context),
         },
       );
+      ocrPool.scheduleIdle();
       post({
         type: 'done',
         jobId: request.jobId,
@@ -48,6 +53,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>): void => {
         report: result.report,
       });
     } catch (error) {
+      await ocrPool.dispose();
       post({
         type: 'error',
         jobId: request.jobId,

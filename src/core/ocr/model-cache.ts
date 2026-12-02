@@ -43,6 +43,9 @@ async function localAssetExists(url: string): Promise<boolean> {
   }
 }
 
+/** 进度回调的节流间隔（毫秒），避免流式读取每个分块都跨线程发消息 */
+const PROGRESS_THROTTLE_MS = 100;
+
 export async function fetchWithProgress(
   url: string,
   expectedBytes: number,
@@ -61,13 +64,24 @@ export async function fetchWithProgress(
     return blob;
   }
 
+  const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   const chunks: BlobPart[] = [];
   let loaded = 0;
+  let lastReportAt = -Infinity;
+  let lastReportedLoaded = -1;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     chunks.push(value as BlobPart);
     loaded += value.byteLength;
+    const now = nowMs();
+    if (now - lastReportAt >= PROGRESS_THROTTLE_MS) {
+      lastReportAt = now;
+      lastReportedLoaded = loaded;
+      onProgress({ loaded, total: Math.max(total, loaded) });
+    }
+  }
+  if (loaded !== lastReportedLoaded) {
     onProgress({ loaded, total: Math.max(total, loaded) });
   }
   return new Blob(chunks, { type: 'application/octet-stream' });

@@ -12,12 +12,12 @@ import type {
   ConversionResult,
   PageReport,
 } from '../contracts/report.ts';
-import { writeDocx } from '../docx/writer.ts';
 import type { ExtractedImage } from '../layout/analyze.ts';
 import { analyzeDocument, isFullPageImage, MIN_IMAGE_SIDE } from '../layout/analyze.ts';
 import { normalizeScanPages, splitTallScanImages } from '../layout/scan-size.ts';
+import type { CreatedOcrEngine } from '../ocr/create.ts';
 import { createOcrEngine } from '../ocr/create.ts';
-import type { OcrEngine } from '../ocr/engine.ts';
+import type { OcrEngine, OcrEngineContext } from '../ocr/engine.ts';
 import {
   isScanWithTextLayer,
   isSparseOcr,
@@ -35,7 +35,7 @@ import { buildSemanticDocument } from '../semantic/build.ts';
 // 主线程的转 PDF 代码也要用它；放在独立小模块里，免得把整条流水线拖进主包
 import { safeBaseName } from '../util/filename.ts';
 import { parsePageRange } from '../util/page-range.ts';
-import { buildImageReport, packPageImages, renderPageImages } from './images.ts';
+import { buildImageReport, packPageImageBlobs, renderPageImages } from './images.ts';
 
 /** 单份文档累计的图片字节上限，超过就停止抽图 */
 const MAX_TOTAL_IMAGE_BYTES = 80 * 1024 * 1024;
@@ -67,6 +67,11 @@ export interface ConvertInput {
 export interface ConvertCallbacks {
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: ConversionProgress) => void;
+  /** 可选外部 OCR 引擎池（Worker 跨文档复用）；提供时由调用方负责销毁 */
+  readonly acquireOcrEngine?: (
+    options: ConvertOptions,
+    context: OcrEngineContext,
+  ) => Promise<CreatedOcrEngine>;
 }
 
 export async function convert(
@@ -95,7 +100,11 @@ export async function convert(
   durations.loading = now() - stageStart;
 
   // 放在对象里而不是 let：赋值发生在闭包内，TS 的流程分析会把裸变量一直当成 null
-  const ocr: { engine: OcrEngine | null } = { engine: null };
+  const ocr: { engine: OcrEngine | null; name: string | undefined } = {
+    engine: null,
+    name: undefined,
+  };
+  const ownsOcrEngine = callbacks.acquireOcrEngine === undefined;
   try {
     check();
     const totalPages = Math.min(session.pageCount, Math.max(1, options.maxPages));
@@ -120,7 +129,7 @@ export async function convert(
       check();
       report({ stage: 'writing', fraction: 0.92, key: 'writing-images' });
       stageStart = now();
-      const output = packPageImages(
+      const output = await packPageImageBlobs(
         images,
         session.pageCount,
         safeBaseName(input.fileName),
@@ -146,7 +155,7 @@ export async function convert(
     const obtainOcrEngine = async (pageIndex: number): Promise<OcrEngine> => {
       if (ocr.engine !== null) return ocr.engine;
       const modelStart = now();
-      const created = await createOcrEngine(options, {
+      const context: OcrEngineContext = {
         assetBase: input.assetBase,
         signal: callbacks.signal,
         onProgress: (p) => {
@@ -160,10 +169,14 @@ export async function convert(
             params: p.params,
           });
         },
-      });
-      durations['ocr-model'] = now() - modelStart;
+      };
+      const created = callbacks.acquireOcrEngine
+        ? await callbacks.acquireOcrEngine(options, context)
+        : await createOcrEngine(options, context);
+      durations['ocr-model'] = (durations['ocr-model'] ?? 0) + (now() - modelStart);
       warnings.push(...created.warnings);
       ocr.engine = created.engine;
+      ocr.name = created.engine.name;
       return ocr.engine;
     };
 
@@ -224,92 +237,108 @@ export async function convert(
           : options.renderScale;
         const rendered = await session.renderPage(i, scale);
         if (rendered !== null) {
-          if (needsOcr) {
-            try {
-              const engine = await obtainOcrEngine(i);
-              check();
-              report({
-                stage: 'ocr',
-                pageIndex: i,
-                totalPages,
-                fraction: 0.05 + (0.65 * (i + 0.45)) / totalPages,
-                key: 'ocr',
-                params: { page: i + 1 },
-              });
-              const ocrStart = now();
-              const ocrSpans =
-                page.height > STRIP_THRESHOLD_PT
-                  ? await recognizeInStrips(session, engine, i, page.height, scale)
-                  : await engine.recognize(rendered.canvas, rendered.scale, i);
-              ocrTotal += now() - ocrStart;
-              // 自动模式下，整版图表/封面上认出的零星标签不当正文，保留原图
-              if (options.ocr === 'auto' && isSparseOcr(ocrSpans)) {
-                warnings.push({
-                  code: 'ocr-sparse-kept-image',
-                  pageIndex: i,
-                  params: {
-                    page: i + 1,
-                    count: ocrSpans.reduce((s, sp) => s + sp.text.length, 0),
-                  },
-                });
-              } else {
-                const merged = mergeOcrSpans(page.spans, snapFontSizes(ocrSpans));
-                // 扫描件的表格框线只存在于像素里，从渲染图上找出来，和矢量线段一起交给表格识别
-                const rasterRules = options.detectTables
-                  ? detectRulesOnCanvas(rendered.canvas, rendered.scale, i)
-                  : [];
-                page = {
-                  ...page,
-                  spans: merged,
-                  segments: [...page.segments, ...rasterRules],
-                  ocrApplied: true,
-                  textHealth: computeTextHealth(merged, page.images, page.width, page.height),
-                };
-              }
-            } catch (error) {
-              if (error instanceof CancelledError || callbacks.signal?.aborted === true)
-                throw error;
-              warnings.push({
-                code: 'ocr-failed',
-                pageIndex: i,
-                params: { page: i + 1, reason: describeError(error) },
-              });
-            }
-          }
-
-          if (wantImages) {
-            for (const image of cropTargets) {
-              if (imageBytes >= MAX_TOTAL_IMAGE_BYTES) {
-                // 只报一次：从这一页起图片都不再保留，用户在报告里能看到原因
-                if (!imageBudgetWarned) {
-                  imageBudgetWarned = true;
-                  warnings.push({
-                    code: 'image-budget-exceeded',
-                    pageIndex: i,
-                    params: { page: i + 1, limit: `${MAX_TOTAL_IMAGE_BYTES / 1024 / 1024} MB` },
-                  });
-                }
-                break;
-              }
-              if (image.bbox.width < MIN_IMAGE_SIDE || image.bbox.height < MIN_IMAGE_SIDE) continue;
+          try {
+            if (needsOcr) {
               try {
-                const cropped = await cropToPng(rendered.canvas, image.bbox, rendered.scale);
-                if (cropped !== null) {
-                  images.set(image.id, cropped);
-                  imageBytes += cropped.data.byteLength;
+                const engine = await obtainOcrEngine(i);
+                check();
+                report({
+                  stage: 'ocr',
+                  pageIndex: i,
+                  totalPages,
+                  fraction: 0.05 + (0.65 * (i + 0.45)) / totalPages,
+                  key: 'ocr',
+                  params: { page: i + 1 },
+                });
+                const ocrStart = now();
+                const ocrSpans =
+                  page.height > STRIP_THRESHOLD_PT
+                    ? await recognizeInStrips(session, engine, i, page.height, scale, check)
+                    : await engine.recognize(rendered.canvas, rendered.scale, i);
+                ocrTotal += now() - ocrStart;
+                // 自动模式下，整版图表/封面上认出的零星标签不当正文，保留原图
+                if (options.ocr === 'auto' && isSparseOcr(ocrSpans)) {
+                  warnings.push({
+                    code: 'ocr-sparse-kept-image',
+                    pageIndex: i,
+                    params: {
+                      page: i + 1,
+                      count: ocrSpans.reduce((s, sp) => s + sp.text.length, 0),
+                    },
+                  });
+                } else {
+                  const snapped = snapFontSizes(ocrSpans);
+                  // 乱码页或强制 OCR 时直接用识别结果替代坏原生文字，避免坏 span 反过来遮挡 OCR 正文
+                  const merged =
+                    page.textHealth.suspicious || options.ocr === 'force'
+                      ? snapped
+                      : mergeOcrSpans(page.spans, snapped);
+                  // 扫描件的表格框线只存在于像素里，从渲染图上找出来，和矢量线段一起交给表格识别
+                  const rasterRules = options.detectTables
+                    ? detectRulesOnCanvas(rendered.canvas, rendered.scale, i)
+                    : [];
+                  page = {
+                    ...page,
+                    spans: merged,
+                    segments: [...page.segments, ...rasterRules],
+                    ocrApplied: true,
+                    textHealth: computeTextHealth(merged, page.images, page.width, page.height),
+                  };
                 }
               } catch (error) {
+                if (error instanceof CancelledError || callbacks.signal?.aborted === true)
+                  throw error;
+                const broken = ocr.engine;
+                ocr.engine = null;
+                if (ownsOcrEngine) await broken?.terminate().catch(() => undefined);
                 warnings.push({
-                  code: 'image-extract-failed',
+                  code: 'ocr-failed',
                   pageIndex: i,
                   params: { page: i + 1, reason: describeError(error) },
                 });
               }
             }
-          }
 
-          rendered.canvas.width = 0;
-          rendered.canvas.height = 0;
+            // OCR 成功后整页扫描图会被版面层丢弃，不再裁剪和 PNG/JPEG 双编码
+            const targets = page.ocrApplied
+              ? cropTargets.filter((image) => !isFullPageImage(image, page))
+              : cropTargets;
+            if (wantImages && targets.length > 0) {
+              for (const image of targets) {
+                check();
+                if (imageBytes >= MAX_TOTAL_IMAGE_BYTES) {
+                  // 只报一次：从这一页起图片都不再保留，用户在报告里能看到原因
+                  if (!imageBudgetWarned) {
+                    imageBudgetWarned = true;
+                    warnings.push({
+                      code: 'image-budget-exceeded',
+                      pageIndex: i,
+                      params: { page: i + 1, limit: `${MAX_TOTAL_IMAGE_BYTES / 1024 / 1024} MB` },
+                    });
+                  }
+                  break;
+                }
+                if (image.bbox.width < MIN_IMAGE_SIDE || image.bbox.height < MIN_IMAGE_SIDE)
+                  continue;
+                try {
+                  const cropped = await cropToPng(rendered.canvas, image.bbox, rendered.scale);
+                  if (cropped !== null) {
+                    images.set(image.id, cropped);
+                    imageBytes += cropped.data.byteLength;
+                  }
+                } catch (error) {
+                  warnings.push({
+                    code: 'image-extract-failed',
+                    pageIndex: i,
+                    params: { page: i + 1, reason: describeError(error) },
+                  });
+                }
+              }
+            }
+          } finally {
+            rendered.canvas.width = 0;
+            rendered.canvas.height = 0;
+          }
         } else if (needsOcr) {
           warnings.push({ code: 'ocr-skipped', pageIndex: i, params: { page: i + 1 } });
         }
@@ -349,6 +378,7 @@ export async function convert(
 
     if (options.output === 'docx' || options.output === 'both') {
       report({ stage: 'writing', fraction: 0.86, key: 'writing-docx' });
+      const { writeDocx } = await import('../docx/writer.ts');
       outputs.push({ kind: 'docx', blob: await writeDocx(semantic), fileName: `${baseName}.docx` });
     }
     if (options.output === 'markdown' || options.output === 'both') {
@@ -373,14 +403,14 @@ export async function convert(
         allWarnings,
         durations,
         now() - started,
-        ocr.engine?.name,
+        ocr.name,
       ),
     };
 
     report({ stage: 'completed', fraction: 1, key: 'completed' });
     return result;
   } finally {
-    await ocr.engine?.terminate().catch(() => undefined);
+    if (ownsOcrEngine) await ocr.engine?.terminate().catch(() => undefined);
     await session.destroy().catch(() => undefined);
   }
 }
@@ -395,15 +425,21 @@ async function recognizeInStrips(
   pageIndex: number,
   pageHeight: number,
   scale: number,
+  check: () => void,
 ): Promise<PrimitiveTextSpan[]> {
   const results: StripResult[] = [];
   for (const plan of planStrips(pageHeight)) {
+    check();
     const strip = await session.renderStrip(pageIndex, scale, plan.top, plan.height);
     if (strip === null) continue;
-    const spans = await engine.recognize(strip.canvas, strip.scale, pageIndex);
-    strip.canvas.width = 0;
-    strip.canvas.height = 0;
-    results.push({ plan, spans });
+    try {
+      check();
+      const spans = await engine.recognize(strip.canvas, strip.scale, pageIndex);
+      results.push({ plan, spans });
+    } finally {
+      strip.canvas.width = 0;
+      strip.canvas.height = 0;
+    }
   }
   return mergeStripSpans(results, pageHeight, pageIndex);
 }

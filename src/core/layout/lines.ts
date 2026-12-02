@@ -48,17 +48,26 @@ export function buildLines(
   pageWidth?: number,
 ): LineBuildResult {
   const horizontal: PrimitiveTextSpan[] = [];
+  const spaces: PrimitiveTextSpan[] = [];
   const others: PrimitiveTextSpan[] = [];
   let verticalSpanCount = 0;
 
   for (const span of spans) {
-    if (span.text.trim() === '') continue;
+    if (span.text.trim() === '') {
+      if (span.text.length > 0 && isHorizontal(span)) spaces.push(span);
+      continue;
+    }
     if (isHorizontal(span)) horizontal.push(span);
     else {
       if (span.vertical) verticalSpanCount++;
       others.push(span);
     }
   }
+
+  const sortedSpaces =
+    spaces.length > 0
+      ? [...spaces].sort((a, b) => a.baseline - b.baseline || a.bbox.x - b.bbox.x)
+      : [];
 
   const sorted = [...horizontal].sort((a, b) => a.baseline - b.baseline || a.bbox.x - b.bbox.x);
   const groups: PrimitiveTextSpan[][] = [];
@@ -105,7 +114,7 @@ export function buildLines(
   const gutters = findColumnGutters(horizontal, pageWidth);
   const lines = groups
     .flatMap((group) => splitOnWideGaps(group, gutters))
-    .map((group, i) => makeLine(group, i));
+    .map((group, i) => makeLine(group, i, findExplicitSpaceSpanIds(group, sortedSpaces)));
   for (const span of others) {
     lines.push(makeLine([span], lines.length));
   }
@@ -262,10 +271,88 @@ function splitOnWideGaps(
   return out;
 }
 
-export function makeLine(group: readonly PrimitiveTextSpan[], seq: number): TextLine {
+/**
+ * 找出一行内两非空 span 之间存在显式空白 span 的位置（返回右侧 span.id 集合）。
+ * 独立空白 span 不进入行 bbox / 分栏投影，但记录下来避免紧凑西文在粗斜体切换处粘词。
+ */
+function findExplicitSpaceSpanIds(
+  group: readonly PrimitiveTextSpan[],
+  sortedSpaces: readonly PrimitiveTextSpan[],
+): ReadonlySet<string> | undefined {
+  if (group.length < 2 || sortedSpaces.length === 0) return undefined;
+  const ordered = [...group].sort((a, b) => a.bbox.x - b.bbox.x);
+  const lineBaseline = ordered.reduce((s, x) => s + x.baseline, 0) / ordered.length;
+  const lineScale = Math.max(...ordered.map(spanScale));
+  const lineTop = Math.min(...ordered.map((s) => s.bbox.y));
+  const lineBottom = Math.max(...ordered.map((s) => s.bbox.y + s.bbox.height));
+  const maxTol = Math.max(1, lineScale * SUPERSCRIPT_TOLERANCE_RATIO);
+
+  // 按 baseline 二分定位到当前行附近
+  let lo = 0;
+  let hi = sortedSpaces.length;
+  const minBase = lineBaseline - maxTol;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sortedSpaces[mid].baseline < minBase) lo = mid + 1;
+    else hi = mid;
+  }
+
+  const lineSpaces: PrimitiveTextSpan[] = [];
+  const maxBase = lineBaseline + maxTol;
+  for (let i = lo; i < sortedSpaces.length && sortedSpaces[i].baseline <= maxBase; i++) {
+    const sp = sortedSpaces[i];
+    const tol = baselineTolerance(lineScale, spanScale(sp));
+    if (Math.abs(sp.baseline - lineBaseline) > tol) continue;
+    const vertical =
+      sp.bbox.height > 0
+        ? overlapRatio1D(lineTop, lineBottom, sp.bbox.y, sp.bbox.y + sp.bbox.height)
+        : 1;
+    if (vertical > 0.3) lineSpaces.push(sp);
+  }
+  if (lineSpaces.length === 0) return undefined;
+
+  const ids = new Set<string>();
+  for (let i = 1; i < ordered.length; i++) {
+    const prev = ordered[i - 1];
+    const next = ordered[i];
+    const prevRight = prev.bbox.x + prev.bbox.width;
+    const em = Math.min(prev.fontSize, next.fontSize) || next.fontSize || 10;
+    if (next.bbox.x - prevRight <= -em * 0.05) continue;
+    const minX = prevRight - em * 0.15;
+    const maxX = next.bbox.x + em * 0.15;
+    if (
+      lineSpaces.some((sp) => {
+        const cx = sp.bbox.x + sp.bbox.width / 2;
+        return cx >= minX && cx <= maxX;
+      })
+    ) {
+      ids.add(next.id);
+    }
+  }
+  return ids.size > 0 ? ids : undefined;
+}
+
+export function makeLine(
+  group: readonly PrimitiveTextSpan[],
+  seq: number,
+  spaceBeforeSpanIds?: ReadonlySet<string>,
+): TextLine {
   const ordered = [...group].sort((a, b) => a.bbox.x - b.bbox.x);
   const bbox = unionBBox(ordered.map((s) => s.bbox));
-  const text = joinSpans(ordered).replace(/\s+$/, '');
+  const explicitIndices = new Set<number>();
+  const keptSpaceIds: string[] = [];
+  if (spaceBeforeSpanIds !== undefined && spaceBeforeSpanIds.size > 0) {
+    for (let i = 1; i < ordered.length; i++) {
+      if (spaceBeforeSpanIds.has(ordered[i].id)) {
+        explicitIndices.add(i);
+        keptSpaceIds.push(ordered[i].id);
+      }
+    }
+  }
+  const text = joinSpans(ordered, explicitIndices.size > 0 ? explicitIndices : undefined).replace(
+    /\s+$/,
+    '',
+  );
   const fontSize = median(ordered.map((s) => s.fontSize));
   const weightedBold = ordered.filter((s) => s.bold).reduce((sum, s) => sum + s.text.length, 0);
   const totalChars = ordered.reduce((sum, s) => sum + s.text.length, 0) || 1;
@@ -283,5 +370,6 @@ export function makeLine(group: readonly PrimitiveTextSpan[], seq: number): Text
     fontName: dominant.fontName,
     spanIds: ordered.map((s) => s.id),
     spans: ordered,
+    ...(keptSpaceIds.length > 0 ? { spaceBeforeSpanIds: keptSpaceIds } : {}),
   };
 }

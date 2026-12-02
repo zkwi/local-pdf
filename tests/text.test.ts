@@ -33,6 +33,11 @@ describe('joinSpans', () => {
   it('已有空格时不重复补', () => {
     expect(joinSpans([s('Hello ', 0, 34), s('world', 40, 30)])).toBe('Hello world');
   });
+
+  it('显式空白标记让紧凑西文保留空格，但不影响 CJK 边界', () => {
+    expect(joinSpans([s('Hello', 0, 30), s('world', 31.8, 30)], new Set([1]))).toBe('Hello world');
+    expect(joinSpans([s('中文', 0, 20), s('内容', 21.8, 20)], new Set([1]))).toBe('中文内容');
+  });
 });
 
 describe('joinLineTexts', () => {
@@ -92,8 +97,22 @@ describe('matchListMarker', () => {
     expect(matchListMarker('2024. 全年营收')).toBeNull();
   });
 
-  it('普通句子不误判', () => {
+  it('普通句子、小数与英文缩写不误判为编号', () => {
     expect(matchListMarker('这是一段普通正文。')).toBeNull();
+    expect(matchListMarker('3.14 是圆周率')).toBeNull();
+    expect(matchListMarker('0.8% 增长')).toBeNull();
+    expect(matchListMarker('U.S. economy grew')).toBeNull();
+    expect(matchListMarker('e.g. test')).toBeNull();
+    expect(matchListMarker('i.e. sample')).toBeNull();
+  });
+
+  it('保留公文无空格编号如 "1.项目对象" 兼容', () => {
+    expect(matchListMarker('1.项目对象。')).toEqual({
+      ordered: true,
+      marker: '1.',
+      rest: '项目对象。',
+      style: 'decimal',
+    });
   });
 });
 

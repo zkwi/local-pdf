@@ -58,6 +58,8 @@ export interface TextLine {
   readonly fontName: string;
   readonly spanIds: readonly string[];
   readonly spans: readonly PrimitiveTextSpan[];
+  /** 在原 PDF 中其前面紧挨着显式空白 span 的 span id，供紧凑西文保留词间距 */
+  readonly spaceBeforeSpanIds?: readonly string[];
 }
 
 export interface LayoutMetadata {
@@ -83,6 +85,7 @@ export interface HeadingBlock {
   readonly meta: LayoutMetadata;
   readonly level: 1 | 2 | 3 | 4;
   readonly lines: readonly TextLine[];
+  readonly alignment?: 'left' | 'center' | 'right' | 'justify';
 }
 
 export interface ListItemBlock {

@@ -184,11 +184,13 @@ export class PdfSession {
       const item = raw as unknown as PdfTextItem;
       if (typeof item.str !== 'string') continue;
       if (item.str === '') continue;
-      rawText += item.str;
-      let clean = sanitizeText(item.str);
       const fontName = fonts.get(item.fontName)?.name;
+      const symbolFont = isSymbolFont(fontName);
+      // 符号字体合法使用私用区项目符号，先映射再统计健康度；非符号字体的私用区字符留给乱码检测
+      rawText += symbolFont ? mapSymbolFontText(fontName ?? '', item.str) : item.str;
+      let clean = sanitizeText(item.str);
       // Wingdings/Symbol 的项目符号在私用区，Word 里没字体就是方框
-      if (isSymbolFont(fontName)) clean = mapSymbolFontText(fontName ?? '', clean);
+      if (symbolFont) clean = mapSymbolFontText(fontName ?? '', clean);
       if (clean === '') continue;
       const span = buildSpan(
         { ...item, str: clean },
@@ -438,9 +440,10 @@ function buildSpan(
   };
 }
 
-/** U+FFFD 与 C0 控制字符（不含 \t \n \r）都视为编码异常的信号 */
-function isBrokenChar(code: number): boolean {
+/** U+FFFD、C0 控制字符（不含 \t \n \r）以及非符号字体的私用区字符都视为编码异常的信号 */
+function isBrokenChar(code: number, treatPuaAsBroken = true): boolean {
   if (code === 0xfffd) return true;
+  if (treatPuaAsBroken && code >= 0xe000 && code <= 0xf8ff) return true;
   if (code === 0x09 || code === 0x0a || code === 0x0d) return false;
   return code < 0x20;
 }
@@ -479,15 +482,27 @@ export function computeTextHealth(
   rawText?: string,
   hiddenText = false,
 ): TextHealth {
-  const text = rawText ?? spans.map((s) => s.text).join('');
   let broken = 0;
   let charCount = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (isBrokenChar(code)) broken++;
-    if (ch.trim() !== '') charCount++;
+  let total = 0;
+  if (rawText !== undefined) {
+    for (const ch of rawText) {
+      total++;
+      const code = ch.codePointAt(0) ?? 0;
+      if (isBrokenChar(code, true)) broken++;
+      if (ch.trim() !== '') charCount++;
+    }
+  } else {
+    for (const s of spans) {
+      const treatPua = !isSymbolFont(s.fontName);
+      for (const ch of s.text) {
+        total++;
+        const code = ch.codePointAt(0) ?? 0;
+        if (isBrokenChar(code, treatPua)) broken++;
+        if (ch.trim() !== '') charCount++;
+      }
+    }
   }
-  const total = [...text].length;
   const replacementRatio = total === 0 ? 0 : broken / total;
   const printableRatio = total === 0 ? 1 : 1 - replacementRatio;
 

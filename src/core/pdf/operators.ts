@@ -169,6 +169,8 @@ const STROKE_OPS: ReadonlySet<number> = new Set<number>([
   OPS.closeEOFillStroke,
 ]);
 
+const FILL_OPS: ReadonlySet<number> = new Set<number>([OPS.fill, OPS.eoFill]);
+
 const IMAGE_OPS: ReadonlySet<number> = new Set<number>([
   OPS.paintImageXObject,
   OPS.paintImageXObjectRepeat,
@@ -210,25 +212,39 @@ export function walkOperatorList(
   const fontKeys = new Set<string>();
 
   let ctm = [...baseTransform] as Matrix;
-  const stack: { ctm: Matrix; renderMode: number }[] = [];
+  const stack: { ctm: Matrix; lineWidth: number; renderMode: number }[] = [];
   let lineWidth = 1;
   // 文字渲染模式属于图形状态，随 q/Q 保存恢复；3 和 7 是不可见文字
   let renderMode = 0;
   let hiddenTextOps = 0;
   let visibleTextOps = 0;
 
+  const pushState = (): void => {
+    stack.push({ ctm: [...ctm] as Matrix, lineWidth, renderMode });
+  };
+  const popState = (): void => {
+    const prev = stack.pop();
+    if (prev) {
+      ctm = prev.ctm;
+      lineWidth = prev.lineWidth;
+      renderMode = prev.renderMode;
+    }
+  };
+
   const { fnArray, argsArray } = opList;
   for (let i = 0; i < fnArray.length; i++) {
     const fn = fnArray[i];
     const args = argsArray[i] as unknown[] | null | undefined;
 
-    if (fn === OPS.save) {
-      stack.push({ ctm: [...ctm] as Matrix, renderMode });
-    } else if (fn === OPS.restore) {
-      const prev = stack.pop();
-      if (prev) {
-        ctm = prev.ctm;
-        renderMode = prev.renderMode;
+    if (fn === OPS.save || fn === OPS.beginGroup) {
+      pushState();
+    } else if (fn === OPS.restore || fn === OPS.paintFormXObjectEnd || fn === OPS.endGroup) {
+      popState();
+    } else if (fn === OPS.paintFormXObjectBegin) {
+      pushState();
+      const matrix = args?.[0];
+      if (isFlatNumberArray(matrix) && matrix.length === 6) {
+        ctm = Util.transform(ctm, Array.from(matrix)) as Matrix;
       }
     } else if (fn === OPS.setTextRenderingMode && args) {
       renderMode = Number(args[0]) || 0;
@@ -268,15 +284,21 @@ function collectPath(
   lineWidth: number,
 ): void {
   const paintOp = Number(args[0]);
+  const stroked = STROKE_OPS.has(paintOp);
+  // 过滤 OPS.endPath（裁剪路径 re W n 等非绘制路径），仅放行描边与填充
+  if (!stroked && !FILL_OPS.has(paintOp)) return;
+
   const data = args[1] as unknown[] | undefined;
   const raw = data?.[0];
   // 页面被渲染过之后 data[0] 会被替换成 Path2D，此时无法再解析，直接跳过
   if (!isFlatNumberArray(raw)) return;
 
-  const subpaths = decodeDrawOps(raw);
   const scale = Math.hypot(ctm[0], ctm[1]) || 1;
   const deviceThickness = Math.max(0.5, lineWidth * scale);
-  const stroked = STROKE_OPS.has(paintOp);
+  // 过粗的描边多为装饰色条/图表柱体，不是表格框线
+  if (stroked && deviceThickness > MAX_RULE_THICKNESS * 2) return;
+
+  const subpaths = decodeDrawOps(raw);
 
   for (const sp of subpaths) {
     if (sp.hasCurve) continue;
