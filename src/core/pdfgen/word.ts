@@ -191,18 +191,19 @@ export function extractKeepNextStyles(stylesXml: string): string[] {
     readonly isHeading: boolean;
   }
   const styles = new Map<string, StyleEntry>();
-  const styleRe = /<w:style\b([^>]*)>([\s\S]*?)<\/w:style>/g;
+  const styleRe = /<w:style\b([^>]*?)(?:\/>|>([\s\S]*?)<\/w:style>)/g;
   let match: RegExpExecArray | null;
   while ((match = styleRe.exec(stylesXml)) !== null) {
     const attrs = match[1];
     const body = match[2];
+    if (body === undefined) continue;
     const type = /\bw:type\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
     if (type !== undefined && type !== 'paragraph') continue;
     const styleId = /\bw:styleId\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
     if (styleId === undefined || styleId === '') continue;
     const name = /<w:name\b[^>]*\bw:val\s*=\s*["']([^"']+)["']/.exec(body)?.[1]?.trim() ?? '';
     const basedOn = /<w:basedOn\b[^>]*\bw:val\s*=\s*["']([^"']+)["']/.exec(body)?.[1];
-    const pPr = /<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/.exec(body)?.[1] ?? '';
+    const pPr = /<w:pPr\b[^>]*?(?:\/>|>([\s\S]*?)<\/w:pPr>)/.exec(body)?.[1] ?? '';
     const keepMatch = /<w:keepNext\b([^>]*)\/?>/.exec(pPr);
     let ownKeepNext: boolean | undefined;
     if (keepMatch !== null) {

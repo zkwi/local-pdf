@@ -2,7 +2,11 @@ import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { packPageImageBlobs } from '../src/core/converter/images.ts';
 import { crc32 } from '../src/core/util/crc32.ts';
-import { uniqueNames as coreUniqueNames, zipBlobs as coreZipBlobs } from '../src/core/util/zip.ts';
+import {
+  sanitizeZipEntryName,
+  uniqueNames as coreUniqueNames,
+  zipBlobs as coreZipBlobs,
+} from '../src/core/util/zip.ts';
 import { uniqueNames, zipBlobs } from '../src/ui/zip.ts';
 
 describe('打包下载', () => {
@@ -66,6 +70,35 @@ describe('打包下载', () => {
     expect(Object.keys(files).sort()).toEqual(['x (2).txt', 'x.txt']);
     expect(new TextDecoder().decode(files['x.txt'])).toBe('hello');
     expect(new TextDecoder().decode(files['x (2).txt'])).toBe('world');
+  });
+
+  it('规范化 ZIP 条目路径：拦截反斜杠、.. 穿越、前导斜杠与盘符，空路径回退 file', async () => {
+    expect(sanitizeZipEntryName('foo\\..\\..\\bar\\a.png')).toBe('foo/bar/a.png');
+    expect(sanitizeZipEntryName('../../etc/passwd')).toBe('etc/passwd');
+    expect(sanitizeZipEntryName('///abs/./path/img.jpg')).toBe('abs/path/img.jpg');
+    expect(sanitizeZipEntryName('C:\\Users\\demo\\doc.pdf')).toBe('Users/demo/doc.pdf');
+    expect(sanitizeZipEntryName('D:relative.txt')).toBe('relative.txt');
+    expect(sanitizeZipEntryName('../C:/evil.txt')).toBe('evil.txt');
+    expect(sanitizeZipEntryName('..')).toBe('file');
+    expect(sanitizeZipEntryName('///C:\\.')).toBe('file');
+
+    const zip = await zipBlobs([
+      { name: 'foo\\..\\..\\bar\\a.png', blob: new Blob(['1']) },
+      { name: '../../etc/passwd', blob: new Blob(['2']) },
+      { name: '/leading/slash.txt', blob: new Blob(['3']) },
+      { name: 'C:\\drive\\report.pdf', blob: new Blob(['4']) },
+      { name: '..', blob: new Blob(['5']) },
+      { name: 'C:\\', blob: new Blob(['6']) },
+    ]);
+    const files = unzipSync(new Uint8Array(await zip.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual([
+      'drive/report.pdf',
+      'etc/passwd',
+      'file',
+      'file (2)',
+      'foo/bar/a.png',
+      'leading/slash.txt',
+    ]);
   });
 
   it('packPageImageBlobs 零拷贝打包页 Blob（单页直出、多页打 ZIP）', async () => {

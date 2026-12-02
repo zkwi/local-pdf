@@ -5,7 +5,7 @@ import type { PrimitivePage, PrimitiveTextSpan } from '../src/core/contracts/pri
 import { CancelledError, convert } from '../src/core/converter/convert.ts';
 import { languageSpec, OCR_LANGUAGES } from '../src/core/ocr/languages.ts';
 import { fetchWithProgress } from '../src/core/ocr/model-cache.ts';
-import { paddleItemsToSpans } from '../src/core/ocr/paddle.ts';
+import { createPaddleEngine, paddleItemsToSpans } from '../src/core/ocr/paddle.ts';
 import { localModelUrl, selectPaddleModels } from '../src/core/ocr/paddle-models.ts';
 import { OcrEnginePool } from '../src/core/ocr/pool.ts';
 import {
@@ -789,5 +789,114 @@ describe('convert OCR 流程：替换乱码、跳过已识别整页图裁剪、�
     // 整页画布和分条画布都已在 finally 中清零释放
     expect(canvases.length).toBeGreaterThanOrEqual(2);
     expect(canvases.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+  });
+});
+
+describe('createPaddleEngine 并发模型加载快败清理', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('单侧模型下载快败时立即中止另一侧，跳过过期进度且零 BlobURL 泄漏', async () => {
+    const selection = selectPaddleModels('fast', 'zh');
+    let recSignal: AbortSignal | undefined;
+    let resolveRec!: (res: Response) => void;
+    const recDeferred = new Promise<Response>((resolve) => {
+      resolveRec = resolve;
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (init?.method === 'HEAD') return Promise.resolve(new Response('', { status: 404 }));
+      if (url === selection.det.officialUrl) {
+        return Promise.resolve(new Response('server error', { status: 500 }));
+      }
+      if (url === selection.rec.officialUrl) {
+        recSignal = init?.signal ?? undefined;
+        return recDeferred;
+      }
+      return Promise.resolve(new Response('', { status: 404 }));
+    });
+
+    const createdUrls: string[] = [];
+    const revokedUrls: string[] = [];
+    let urlSeq = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const url = `blob:mock-${++urlSeq}`;
+      createdUrls.push(url);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revokedUrls.push(url);
+    });
+
+    const progressKeys: string[] = [];
+    await expect(
+      createPaddleEngine({
+        quality: 'fast',
+        language: 'zh',
+        assetBase: 'http://localhost/',
+        onProgress: (p) => progressKeys.push(p.key),
+      }),
+    ).rejects.toThrow('HTTP 500');
+
+    // 另一侧 fetch 的 AbortSignal 已被立即中止
+    expect(recSignal?.aborted).toBe(true);
+    const countAfterFail = progressKeys.length;
+
+    // 即使另一侧仍从缓存或底层异步返回了数据，也不得再发过期进度或泄漏 BlobURL
+    resolveRec(
+      new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'content-length': '4' },
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(progressKeys.length).toBe(countAfterFail);
+    expect(createdUrls.filter((u) => !revokedUrls.includes(u))).toEqual([]);
+  });
+
+  it('先完成一侧已创建 BlobURL、另一侧随后失败时立即 revoke 全部 BlobURL', async () => {
+    const selection = selectPaddleModels('fast', 'zh');
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = String(input);
+      if (init?.method === 'HEAD') return Promise.resolve(new Response('', { status: 404 }));
+      if (url === selection.det.officialUrl) {
+        return Promise.resolve(
+          new Response(new Uint8Array([1, 2, 3]), {
+            status: 200,
+            headers: { 'content-length': '3' },
+          }),
+        );
+      }
+      if (url === selection.rec.officialUrl) {
+        return new Promise((resolve) =>
+          setTimeout(() => resolve(new Response('boom', { status: 502 })), 15),
+        );
+      }
+      return Promise.resolve(new Response('', { status: 404 }));
+    });
+
+    const createdUrls: string[] = [];
+    const revokedUrls: string[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      const url = `blob:det-${createdUrls.length + 1}`;
+      createdUrls.push(url);
+      return url;
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => {
+      revokedUrls.push(url);
+    });
+
+    await expect(
+      createPaddleEngine({
+        quality: 'fast',
+        language: 'zh',
+        assetBase: 'http://localhost/',
+      }),
+    ).rejects.toThrow('HTTP 502');
+
+    expect(createdUrls).toEqual(['blob:det-1']);
+    expect(revokedUrls).toEqual(['blob:det-1']);
   });
 });

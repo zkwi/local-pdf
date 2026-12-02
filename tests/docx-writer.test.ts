@@ -152,6 +152,35 @@ describe('writeDocx', () => {
     expect(numberingXml).toContain('<w:startOverride w:val="1"/>');
   });
 
+  it('有序列表内嵌套更深层级无序子项不重置外层编号，同级无序项仍会切分重启', async () => {
+    const item = (text: string, ordered: boolean, level: number): SemanticBlock => ({
+      kind: 'list-item',
+      ordered,
+      level,
+      runs: [run(text)],
+      sourceElementIds: [],
+    });
+    const { documentXml } = await unpackDocx(
+      makeDoc([
+        item('A', true, 0),
+        item('sub', false, 1),
+        item('B', true, 0),
+        item('same-level bullet', false, 0),
+        item('C', true, 0),
+      ]),
+    );
+
+    const numIds = [...documentXml.matchAll(/<w:numId w:val="(\d+)"\/>/g)].map((m) => Number(m[1]));
+    expect(numIds).toHaveLength(5);
+    // 1. A 与 2. B 共用同一有序 numId，中间嵌套的 • sub 为无序 numId
+    expect(numIds[0]).toBe(numIds[2]);
+    expect(numIds[1]).not.toBe(numIds[0]);
+    // 同级无序项（level 0）打断外层有序列表，后续 1. C 使用新 numId
+    expect(numIds[3]).toBe(numIds[1]);
+    expect(numIds[4]).not.toBe(numIds[0]);
+    expect(numIds[4]).not.toBe(numIds[1]);
+  });
+
   it('段内行距按字符加权中位字号计算且不小于最大字号，避免段首上标裁切正文', async () => {
     const { documentXml } = await unpackDocx(
       makeDoc([

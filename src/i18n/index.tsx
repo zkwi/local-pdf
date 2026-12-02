@@ -168,6 +168,18 @@ interface I18nProviderProps {
   readonly initialMessages?: Messages;
 }
 
+function commitLocale(next: Locale): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, next);
+  } catch {
+    /* ignore */
+  }
+  // 把语言写进 URL：分享出去的链接带着语言，搜索引擎也按语言分别收录
+  const url = new URL(location.href);
+  url.searchParams.set(LANG_PARAM, next);
+  history.replaceState(null, '', url);
+}
+
 export function I18nProvider({ children, initialLocale, initialMessages }: I18nProviderProps) {
   const [state, setState] = useState<{
     readonly locale: Locale;
@@ -179,39 +191,44 @@ export function I18nProvider({ children, initialLocale, initialMessages }: I18nP
   });
   const requestSeq = useRef(0);
 
+  useEffect(
+    () => () => {
+      requestSeq.current++;
+    },
+    [],
+  );
+
   // 未预加载（例如测试中直接挂载）时自动拉取当前语言包
   useEffect(() => {
     if (state.messages !== null) return;
     let alive = true;
     const target = state.locale;
-    void loadLocale(target).then((messages) => {
-      if (alive) setState((prev) => (prev.locale === target ? { locale: target, messages } : prev));
-    });
+    void loadLocale(target)
+      .then((messages) => {
+        if (alive)
+          setState((prev) => (prev.locale === target ? { locale: target, messages } : prev));
+      })
+      .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [state.locale, state.messages]);
 
   const setLocale = useCallback((next: Locale) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      /* ignore */
-    }
-    // 把语言写进 URL：分享出去的链接带着语言，搜索引擎也按语言分别收录
-    const url = new URL(location.href);
-    url.searchParams.set(LANG_PARAM, next);
-    history.replaceState(null, '', url);
-
     const cached = cache.get(next);
     const req = ++requestSeq.current;
     if (cached !== undefined) {
+      commitLocale(next);
       setState({ locale: next, messages: cached });
       return;
     }
-    void loadLocale(next).then((messages) => {
-      if (requestSeq.current === req) setState({ locale: next, messages });
-    });
+    void loadLocale(next)
+      .then((messages) => {
+        if (requestSeq.current !== req) return;
+        commitLocale(next);
+        setState({ locale: next, messages });
+      })
+      .catch(() => undefined);
   }, []);
 
   const { locale, messages } = state;

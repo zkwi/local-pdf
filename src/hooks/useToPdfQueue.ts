@@ -101,12 +101,13 @@ export function useToPdfQueue() {
       chain.current = chain.current.then(async () => {
         if (unmountedRef.current) return;
         if (controller.signal.aborted) {
+          if (controllers.current.get(job.id) !== controller) return;
+          controllers.current.delete(job.id);
           patch(job.id, (j) =>
             j.status === 'cancelled'
               ? j
               : { ...j, status: 'cancelled', cancelling: false, finishedAt: Date.now() },
           );
-          controllers.current.delete(job.id);
           return;
         }
         patch(job.id, (j) => ({
@@ -134,7 +135,16 @@ export function useToPdfQueue() {
               },
             },
           );
-          if (unmountedRef.current || controller.signal.aborted) return;
+          if (unmountedRef.current) return;
+          if (controller.signal.aborted) {
+            patch(job.id, (j) => ({
+              ...j,
+              status: 'cancelled',
+              cancelling: false,
+              finishedAt: Date.now(),
+            }));
+            return;
+          }
           const blob = result.blob;
           // 在状态更新器外面创建对象 URL，避免 StrictMode 双调更新器导致 URL 泄漏
           const url = URL.createObjectURL(blob);

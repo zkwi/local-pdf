@@ -311,7 +311,7 @@ export async function processImage(
         } else {
           result = await searchQuality((quality) => encodeAt(canvas!, quality, 0), target);
         }
-        if (result.fits || Math.max(plan.width, plan.height) <= 64) break;
+        if (result.fits || round === 5 || Math.max(plan.width, plan.height) <= 64) break;
         plan = shrinkPlan(plan, shrinkFactor(result.result.size, target));
         release(canvas);
         canvas = render(bitmap, plan);

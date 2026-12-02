@@ -47,6 +47,9 @@ describe('index.html 的静态 SEO 内容', () => {
     expect(html).toContain('property="og:title"');
     expect(html).toContain('property="og:locale"');
     expect(html).toContain('property="og:image:alt"');
+    expect(html).toContain(
+      'content="Local PDF: 9 PDF &amp; image tools, entirely in your browser"',
+    );
   });
 
   it('meta description 与 og:description 均与英文文案表一致，且声明深浅色 theme-color', () => {

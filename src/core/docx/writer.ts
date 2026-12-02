@@ -55,10 +55,10 @@ export async function writeDocx(doc: SemanticDocument): Promise<Blob> {
   // Word 对重复 id 时好时坏，自己编号最稳
   const imageIds = { next: 1 };
   // 每段独立的自动有序列表分配递增的 numbering.instance，避免跨段续号
-  const listState: ListNumberingState = { orderedInstance: 0, inOrderedList: false };
+  const listState: ListNumberingState = { orderedInstance: 0, orderedLevel: null };
 
   const sections: ISectionOptions[] = doc.sections.map((section) => {
-    listState.inOrderedList = false;
+    listState.orderedLevel = null;
     return {
       properties: {
         page: {
@@ -153,7 +153,7 @@ interface TextArea {
 
 interface ListNumberingState {
   orderedInstance: number;
-  inOrderedList: boolean;
+  orderedLevel: number | null;
 }
 
 /**
@@ -176,12 +176,18 @@ function renderBlocks(
     const isAutoOrdered =
       block.kind === 'list-item' && block.ordered && block.literalMarker === undefined;
     if (isAutoOrdered) {
-      if (!listState.inOrderedList) {
+      if (listState.orderedLevel === null) {
         listState.orderedInstance++;
-        listState.inOrderedList = true;
+        listState.orderedLevel = block.level;
+      } else if (block.level < listState.orderedLevel) {
+        listState.orderedLevel = block.level;
       }
-    } else {
-      listState.inOrderedList = false;
+    } else if (
+      block.kind !== 'list-item' ||
+      listState.orderedLevel === null ||
+      block.level <= listState.orderedLevel
+    ) {
+      listState.orderedLevel = null;
     }
     const rendered = renderBlock(block, imageIds, area, breakBefore, listState);
     if (breakBefore && rendered[0] instanceof Table) {
@@ -198,7 +204,7 @@ function renderBlock(
   imageIds: { next: number },
   area: TextArea,
   breakBefore = false,
-  listState: ListNumberingState = { orderedInstance: 1, inOrderedList: false },
+  listState: ListNumberingState = { orderedInstance: 1, orderedLevel: null },
 ): (Paragraph | Table)[] {
   switch (block.kind) {
     case 'paragraph':
@@ -386,18 +392,26 @@ function renderTable(block: SemanticTable, area: TextArea, listState: ListNumber
         for (let cc = col; cc < col + colSpan; cc++) width += columnWidths[cc] ?? 0;
         col += colSpan;
 
-        let cellInOrdered = false;
+        let cellOrderedLevel: number | null = null;
         const children =
           cell.blocks.length > 0
             ? cell.blocks.map((b) => {
                 if (b.kind === 'list-item' && b.ordered && b.literalMarker === undefined) {
-                  if (!cellInOrdered) {
+                  if (cellOrderedLevel === null) {
                     listState.orderedInstance++;
-                    cellInOrdered = true;
+                    cellOrderedLevel = b.level;
+                  } else if (b.level < cellOrderedLevel) {
+                    cellOrderedLevel = b.level;
                   }
                   return renderListItem(b, false, listState.orderedInstance);
                 }
-                cellInOrdered = false;
+                if (
+                  b.kind !== 'list-item' ||
+                  cellOrderedLevel === null ||
+                  b.level <= cellOrderedLevel
+                ) {
+                  cellOrderedLevel = null;
+                }
                 return b.kind === 'paragraph'
                   ? renderParagraph(b)
                   : b.kind === 'heading'

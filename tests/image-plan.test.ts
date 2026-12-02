@@ -745,6 +745,61 @@ describe('ImageBitmap 零拷贝移交与回退', () => {
     expect((encodeErr as ImageError).code).toBe('encode');
     expect(failEncodeBmp.close).toHaveBeenCalledTimes(1);
   });
+
+  it('指定目标大小经 6 轮缩图仍超标时，末轮不再多缩一次，返回宽高与实际编码 Blob 完全一致', async () => {
+    const encodedSizes: [number, number][] = [];
+    const createdSizes: [number, number][] = [];
+    class RecordingCanvas {
+      width: number;
+      height: number;
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        createdSizes.push([width, height]);
+      }
+      getContext() {
+        return {
+          imageSmoothingQuality: 'high',
+          globalCompositeOperation: 'source-over',
+          fillStyle: '#000000',
+          drawImage() {},
+          getImageData() {
+            return { data: new Uint8ClampedArray([40, 120, 200, 255]) };
+          },
+          save() {},
+          restore() {},
+          fillRect() {},
+        };
+      }
+      async convertToBlob(options?: { type?: string }): Promise<Blob> {
+        if (this.width > 2 && this.height > 2) {
+          encodedSizes.push([this.width, this.height]);
+        }
+        // 始终超标（50 KB > 10 KB），迫使循环跑满 round 0..5 共 6 轮
+        return new Blob([new Uint8Array(50 * 1024)], { type: options?.type ?? 'image/jpeg' });
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', RecordingCanvas);
+
+    const bmp = fakeBitmap(6000, 4000);
+    const res = await processImage({
+      bitmap: bmp,
+      options: { ...base, output: 'jpeg', targetBytes: 10 * 1024 },
+      maxPixels: 50_000_000,
+    });
+
+    const lastEncoded = encodedSizes.at(-1);
+    expect(lastEncoded).toEqual([188, 125]);
+    expect([res.width, res.height]).toEqual(lastEncoded);
+    expect(res.notes).toContainEqual({ code: 'target-missed', params: { size: 10 * 1024 } });
+    expect(res.notes).toContainEqual({
+      code: 'target-shrunk',
+      params: { width: 188, height: 125 },
+    });
+    // 第 6 轮编码后立即退出，不再多渲染一次 94×63 的未编码画布
+    expect(createdSizes.some(([w, h]) => w > 2 && (w < 188 || h < 125))).toBe(false);
+    expect(bmp.close).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Word / Markdown / 图片转 PDF 零拷贝 result.blob 链路', () => {

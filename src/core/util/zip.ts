@@ -61,13 +61,30 @@ function dosDateTime(date: Date): { time: number; date: number } {
 const ZIP_LIMIT = 0xffffffff;
 
 /**
+ * 规范化 ZIP 条目路径：将反斜杠统一为正斜杠，剥离前导斜杠与盘符前缀，
+ * 按 "/" 切分过滤空段、"." 和 ".."，全部过滤后为空则回退 "file"。
+ */
+export function sanitizeZipEntryName(raw: string): string {
+  const parts = raw
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((segment) => segment !== '' && segment !== '.' && segment !== '..');
+  while (parts.length > 0 && /^[A-Za-z]:/.test(parts[0])) {
+    const rest = parts[0].replace(/^[A-Za-z]:+/, '');
+    if (rest === '' || rest === '.' || rest === '..') parts.shift();
+    else parts[0] = rest;
+  }
+  return parts.length > 0 ? parts.join('/') : 'file';
+}
+
+/**
  * 把几份结果打成一个 zip。docx、pdf、图片本身都已经压缩过，这里只存储不再压缩。
  * 文件头自己写，数据直接引用原来的 Blob：浏览器拼接 Blob 时不复制内容，
  * 内存里同时只有正在算 CRC 的那一块，几百 MB 的批量结果也不会翻倍占用内存。
  * 文件名含非 ASCII 字符时打上 UTF-8 标记，Windows 资源管理器和 macOS 解压都认。
  */
 export async function zipBlobs(entries: readonly ZipEntry[]): Promise<Blob> {
-  const names = uniqueNames(entries.map((e) => e.name));
+  const names = uniqueNames(entries.map((e) => sanitizeZipEntryName(e.name)));
   if (entries.length > 0xffff) throw new Error('too many entries for a zip');
   const encoder = new TextEncoder();
   const stamp = dosDateTime(new Date());

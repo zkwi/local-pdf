@@ -59,7 +59,16 @@ export async function createPaddleEngine(options: PaddleEngineOptions): Promise<
   const progress = options.onProgress ?? (() => undefined);
   const blobUrls: string[] = [];
   const unverified: string[] = [];
+  const loadAbort = new AbortController();
+  const onParentAbort = (): void => loadAbort.abort();
+  if (options.signal?.aborted === true) {
+    loadAbort.abort();
+  } else {
+    options.signal?.addEventListener('abort', onParentAbort, { once: true });
+  }
+  let released = false;
   const release = (): void => {
+    released = true;
     for (const url of blobUrls) URL.revokeObjectURL(url);
     blobUrls.length = 0;
   };
@@ -71,6 +80,7 @@ export async function createPaddleEngine(options: PaddleEngineOptions): Promise<
 
   const loadedBy = new Map<string, number>();
   const reportDownload = (): void => {
+    if (released) return;
     let loaded = 0;
     for (const bytes of loadedBy.values()) loaded += bytes;
     const overall = loaded / selection.totalBytes;
@@ -85,25 +95,40 @@ export async function createPaddleEngine(options: PaddleEngineOptions): Promise<
   };
 
   const modelUrl = async (spec: typeof selection.det): Promise<string> => {
-    const loaded = await loadModel(
-      spec,
-      localModelUrl(options.assetBase, spec),
-      (p) => {
-        loadedBy.set(spec.name, p.loaded);
-        reportDownload();
-      },
-      options.signal,
-    );
+    let loaded;
+    try {
+      loaded = await loadModel(
+        spec,
+        localModelUrl(options.assetBase, spec),
+        (p) => {
+          if (released) return;
+          loadedBy.set(spec.name, p.loaded);
+          reportDownload();
+        },
+        loadAbort.signal,
+      );
+    } catch (error) {
+      loadAbort.abort();
+      throw error;
+    }
+    if (released || loadAbort.signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
     loadedBy.set(spec.name, spec.bytes);
     reportDownload();
     if (!loaded.verified) unverified.push(spec.name);
     const url = URL.createObjectURL(loaded.blob);
+    if (released) {
+      URL.revokeObjectURL(url);
+      throw new DOMException('Aborted', 'AbortError');
+    }
     blobUrls.push(url);
     return url;
   };
 
   let ocr: Awaited<ReturnType<(typeof import('@paddleocr/paddleocr-js'))['PaddleOCR']['create']>>;
   try {
+    throwIfAborted();
     const [detUrl, recUrl, { PaddleOCR }, wasmPaths] = await Promise.all([
       modelUrl(selection.det),
       modelUrl(selection.rec),
@@ -133,7 +158,9 @@ export async function createPaddleEngine(options: PaddleEngineOptions): Promise<
       unsupportedBehavior: 'warn',
     });
   } finally {
-    // 模型在 PaddleOCR.create() 内已完成读取；无论成功、失败或取消都立即释放 BlobURL
+    // 任一侧模型加载快败时立即中止另一侧，并在结束/失败/取消时释放全部 BlobURL
+    loadAbort.abort();
+    options.signal?.removeEventListener('abort', onParentAbort);
     release();
   }
 

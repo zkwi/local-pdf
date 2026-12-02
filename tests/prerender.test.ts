@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { formatToolDocTitle, joinDescription } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
@@ -11,6 +13,8 @@ import {
   TOOL_SLUGS,
   extractMessages,
   loadMessages,
+  prerenderDist,
+  render404Page,
   renderToolPage,
 } from '../scripts/prerender-tools.mjs';
 import { TOOLS } from '../src/ui/tools.ts';
@@ -141,5 +145,38 @@ describe('工具页静态 HTML', () => {
     expect(toPdfPage).toContain(en['seo.faq.q6']);
     expect(toPdfPage).not.toContain(en['features.editable.title']);
     expect(toPdfPage).not.toContain(en['seo.how.1']);
+  });
+
+  it('404.html 将静态资源改写为根路径 /assets/ 与 /favicon.svg，工具页仍保留 ./assets/', () => {
+    const builtHtml = html.replace(
+      '<script type="module" src="/src/main.tsx"></script>',
+      '<script type="module" crossorigin src="./assets/index-test.js"></script>\n    <link rel="stylesheet" crossorigin href="./assets/index-test.css" />',
+    );
+    const notFound = render404Page(builtHtml);
+    expect(notFound).toContain('href="/favicon.svg"');
+    expect(notFound).toContain('src="/assets/index-test.js"');
+    expect(notFound).toContain('href="/assets/index-test.css"');
+    expect(notFound).not.toContain('./assets/');
+    expect(notFound).not.toContain('./favicon.svg');
+
+    const dir = mkdtempSync(join(tmpdir(), 'localpdf-prerender-'));
+    try {
+      writeFileSync(join(dir, 'index.html'), builtHtml);
+      prerenderDist(dir);
+      const written404 = readFileSync(join(dir, '404.html'), 'utf-8');
+      expect(written404).toContain('src="/assets/index-test.js"');
+      expect(written404).toContain('href="/assets/index-test.css"');
+      expect(written404).toContain('href="/favicon.svg"');
+      expect(written404).not.toContain('./assets/');
+
+      for (const slug of TOOL_SLUGS) {
+        const toolHtml = readFileSync(join(dir, `${slug}.html`), 'utf-8');
+        expect(toolHtml, `${slug}.html js`).toContain('src="./assets/index-test.js"');
+        expect(toolHtml, `${slug}.html css`).toContain('href="./assets/index-test.css"');
+        expect(toolHtml, `${slug}.html icon`).toContain('href="./favicon.svg"');
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

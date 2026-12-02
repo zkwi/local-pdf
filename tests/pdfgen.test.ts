@@ -431,6 +431,26 @@ describe('Word 预处理过滤解压与标题防孤行样式', () => {
     expect(styles).not.toContain('NoKeepChild');
   });
 
+  it('自闭合 <w:style .../> 不会吞掉紧随其后的 Heading1 样式', () => {
+    const stylesXml = `
+      <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:style w:type="character" w:styleId="EmptyChar"/>
+        <w:style w:type="paragraph" w:styleId="Heading1">
+          <w:name w:val="heading 1"/>
+          <w:pPr><w:keepNext/></w:pPr>
+        </w:style>
+        <w:style w:type="paragraph" w:styleId="EmptyPara" />
+        <w:style w:type="paragraph" w:styleId="Heading2">
+          <w:basedOn w:val="Heading1"/>
+        </w:style>
+      </w:styles>`;
+    const styles = extractKeepNextStyles(stylesXml);
+    expect(styles).toContain('Heading1');
+    expect(styles).toContain('Heading2');
+    expect(styles).not.toContain('EmptyChar');
+    expect(styles).not.toContain('EmptyPara');
+  });
+
   it('无页码域与无内联 keepNext 时按 filter 仅解 XML，跳过 word/media/* 且原样返回 Blob', async () => {
     const bytes = zipSync({
       'word/document.xml': strToU8(

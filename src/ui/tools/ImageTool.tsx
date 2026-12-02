@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { canEncode } from '../../core/image/encode.ts';
 import { directoryOf } from '../../core/image/plan.ts';
 import { isSvgItem, useImageBatch } from '../../hooks/useImageBatch.ts';
@@ -31,6 +31,9 @@ const MAX_PIXELS_MOBILE = 16_000_000;
 /** 桌面端同时处理几张：核数的一半，最多 3 张（PNG 减色是纯计算，几乎按核数线性变快）；手机一张一张来 */
 const desktopLanes = (): number =>
   Math.min(3, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+
+/** 底栏摘要里用不换行空格连数字与单位，避免窄屏在数值和单位间折行 */
+const formatInlineSize = (bytes: number): string => formatSize(bytes).replace(' ', '\u00A0');
 
 /** 三个图片工具共享一次 WebP 编码探测，不在挂载时重复建画布 */
 let webpProbe: Promise<boolean> | null = null;
@@ -293,38 +296,58 @@ export const ImageTool = memo(function ImageTool({
                   <>
                     {t('img.summary.done', {
                       count: summary.rasterCount,
-                      before: formatSize(summary.before),
-                      after: formatSize(summary.after),
+                      before: formatInlineSize(summary.before),
+                      after: formatInlineSize(summary.after),
                     })}
                     {summary.before > 0 && (
-                      <b
-                        className={
-                          summary.after <= summary.before ? 'saving' : 'saving saving--worse'
-                        }
-                      >
+                      <>
                         {' '}
-                        {summary.after <= summary.before
-                          ? t('img.saved', {
-                              percent: Math.round((1 - summary.after / summary.before) * 100),
-                            })
-                          : t('img.grew', {
-                              percent: Math.round((summary.after / summary.before - 1) * 100),
-                            })}
-                      </b>
+                        <b
+                          className={
+                            summary.after <= summary.before ? 'saving' : 'saving saving--worse'
+                          }
+                        >
+                          {summary.after <= summary.before
+                            ? t('img.saved', {
+                                percent: Math.round((1 - summary.after / summary.before) * 100),
+                              })
+                            : t('img.grew', {
+                                percent: Math.round((summary.after / summary.before - 1) * 100),
+                              })}
+                        </b>
+                      </>
                     )}
-                    {summary.svgCount > 0 &&
-                      ` · ${tn('img.summary.svg', summary.svgCount, { size: formatSize(summary.svgAfter) })}`}
+                    {summary.svgCount > 0 && (
+                      <>
+                        {' · '}
+                        <span className="nowrap">
+                          {tn('img.summary.svg', summary.svgCount, {
+                            size: formatInlineSize(summary.svgAfter),
+                          })}
+                        </span>
+                      </>
+                    )}
                   </>
                 ) : (
                   t('img.summary.doneSimple', {
                     count: summary.svgCount,
-                    size: formatSize(summary.totalAfter),
+                    size: formatInlineSize(summary.totalAfter),
                   })
                 )}
-                {extraIssues.length > 0 && ` · ${extraIssues.join(' · ')}`}
+                {extraIssues.map((issue) => (
+                  <Fragment key={issue}>
+                    {' · '}
+                    <span className="nowrap">{issue}</span>
+                  </Fragment>
+                ))}
               </>
             ) : extraIssues.length > 0 ? (
-              extraIssues.join(' · ')
+              extraIssues.map((issue, index) => (
+                <Fragment key={issue}>
+                  {index > 0 && ' · '}
+                  <span className="nowrap">{issue}</span>
+                </Fragment>
+              ))
             ) : (
               tn('img.count', items.length)
             )}

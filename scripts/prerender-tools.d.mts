@@ -10,3 +10,5 @@ export function renderToolPage(
   slug: string,
   messages: Record<string, Record<string, string>>,
 ): string;
+export function render404Page(html: string): string;
+export function prerenderDist(distDir: string): void;

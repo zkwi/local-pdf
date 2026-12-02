@@ -5,7 +5,7 @@
  * 都按对应工具（及工具组）替换，避免无 JS 静态页和 React 激活后的文案矛盾。
  * Cloudflare 静态资源默认把 /word-to-pdf 映射到 word-to-pdf.html，其他静态托管大多同理；
  * 映射不上的托管仍然回落到 index.html，应用照常工作。
- * 另外复制一份 index.html 作为 404.html：Cloudflare 对未知路径返回 404 状态时用它，应用照常加载。
+ * 另外生成 404.html（仅将静态资源相对路径重写为根路径）：Cloudflare 对未知路径（含带尾斜杠或深层路径）返回 404 状态时用它，应用照常加载。
  * 文案直接从 src/i18n/messages/ 的四张表读，tests/prerender.test.ts 核对读出来的值和表一致。
  */
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -219,14 +219,26 @@ export function renderToolPage(html, slug, messages) {
   return out;
 }
 
-if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const dist = join(root, 'dist');
-  const html = readFileSync(join(dist, 'index.html'), 'utf-8');
+/**
+ * 404.html 会由托管平台在任意深度的未知路径（如 /nonexistent-path/、/a/b/c）直接返回，
+ * 相对路径 ./assets/ 会被解析到当前虚拟目录下而加载失败；仅在 404.html 将指向静态资源的
+ * ./ 前缀重写为根路径 /，同时保留 index.html 与各工具页的 ./ 以兼容子目录自托管。
+ */
+export function render404Page(html) {
+  return html.replace(/(\b(?:src|href)=")\.\//g, '$1/');
+}
+
+export function prerenderDist(distDir) {
+  const html = readFileSync(join(distDir, 'index.html'), 'utf-8');
   const messages = Object.fromEntries(LOCALES.map((locale) => [locale, loadMessages(locale)]));
   for (const slug of TOOL_SLUGS) {
-    writeFileSync(join(dist, `${slug}.html`), renderToolPage(html, slug, messages));
+    writeFileSync(join(distDir, `${slug}.html`), renderToolPage(html, slug, messages));
   }
-  writeFileSync(join(dist, '404.html'), html);
+  writeFileSync(join(distDir, '404.html'), render404Page(html));
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  prerenderDist(join(root, 'dist'));
   console.log(
     `已生成 ${TOOL_SLUGS.length} 个工具页（${TOOL_SLUGS.map((s) => `${s}.html`).join('、')}）和 404.html`,
   );

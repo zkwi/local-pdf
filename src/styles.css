@@ -2975,9 +2975,14 @@ h3 {
   margin-left: auto;
 }
 
+.nowrap {
+  white-space: nowrap;
+}
+
 .saving {
   color: var(--ok);
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .saving--worse {
