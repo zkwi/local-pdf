@@ -16,7 +16,8 @@ import {
   TARGET_PNG_COLORS,
 } from './plan.ts';
 import type { DrawPlan, EncodeFormat, ImageJobOptions } from './plan.ts';
-import { encodePng, setPngDpi } from './png.ts';
+import { encodePng, encodePreparedPng, preparePngInput, setPngDpi } from './png.ts';
+import type { PngEncodeOptions, PreparedPng } from './png.ts';
 import { displaySize, sniffImage } from './sniff.ts';
 import type { ImageHeader, SourceFormat } from './sniff.ts';
 
@@ -87,20 +88,82 @@ interface Encoded {
   readonly reducedTo: number;
 }
 
+/** 先读 64 KB 识别文件头；仅 JPEG 缺 SOF 或未见第二帧的 GIF 再扩到 512 KB */
+const SNIFF_HEAD_BYTES = 64 * 1024;
+const SNIFF_WIDE_BYTES = 512 * 1024;
+
+async function sniffFile(file: Blob): Promise<ImageHeader> {
+  const head = new Uint8Array(await file.slice(0, SNIFF_HEAD_BYTES).arrayBuffer());
+  const header = sniffImage(head);
+  const needsMore =
+    file.size > head.byteLength &&
+    ((header.format === 'jpeg' && (header.width === undefined || header.height === undefined)) ||
+      (header.format === 'gif' && !header.animated));
+  if (!needsMore) return header;
+  return sniffImage(new Uint8Array(await file.slice(0, SNIFF_WIDE_BYTES).arrayBuffer()));
+}
+
+/**
+ * 解码前就能确认“原样保留”（格式、尺寸、像素上限、背景都不变）时直接短路返回，
+ * 跳过全量 arrayBuffer、createImageBitmap、OffscreenCanvas 与像素扫描。
+ */
+async function tryKeepEarly(
+  file: Blob,
+  header: ImageHeader,
+  sourceFormat: SourceFormat,
+  options: ImageJobOptions,
+  maxPixels: number,
+): Promise<ProcessResult | null> {
+  const shown = displaySize(header);
+  if (shown === null || !(shown.width > 0 && shown.height > 0)) return null;
+  if (shown.width * shown.height > maxPixels) return null;
+  const planned = planResize(shown, options);
+  const plan = limitPlan(planned, maxPixels);
+  if (plan.changed || plan !== planned) return null;
+
+  let format: EncodeFormat | null = null;
+  if (sourceFormat === 'jpeg' || sourceFormat === 'png') {
+    if (options.output === 'keep' || options.output === sourceFormat) format = sourceFormat;
+  } else if (sourceFormat === 'webp' && (options.output === 'keep' || options.output === 'webp')) {
+    if (await canEncode('webp')) format = 'webp';
+  }
+  if (format === null) return null;
+
+  // 有可能要铺底色时必须解码确认是否真有透明像素
+  const mayFill = header.mayHaveAlpha && (format === 'jpeg' || options.background === 'fill');
+  if (mayFill) return null;
+
+  const reason: ImageNote | null =
+    options.targetBytes > 0
+      ? file.size <= options.targetBytes
+        ? { code: 'within-target', params: { size: options.targetBytes } }
+        : null
+      : options.keepUnchanged
+        ? { code: 'unchanged' }
+        : null;
+  if (reason === null) return null;
+  return kept(file, format, shown, sourceFormat, options, [reason, ...dpiNote(format, options)]);
+}
+
 export async function processImage(
   input: ProcessInput,
   signal?: AbortSignal,
 ): Promise<ProcessResult> {
   const { file, options } = input;
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const header = sniffImage(bytes);
+  const header = await sniffFile(file);
   const sourceFormat: SourceFormat = input.rasterized?.format ?? header.format;
   if (header.animated) throw new ImageError('animated');
   if (header.format === 'svg') throw new ImageError('svg');
   signal?.throwIfAborted();
 
+  if (input.rasterized === undefined) {
+    const early = await tryKeepEarly(file, header, sourceFormat, options, input.maxPixels);
+    if (early !== null) return early;
+  }
+
   const notes: ImageNote[] = [];
   const { bitmap, limited } = await decode(file, header, input.maxPixels);
+  let canvas: OffscreenCanvas | null = null;
   try {
     signal?.throwIfAborted();
     const source = { width: bitmap.width, height: bitmap.height };
@@ -115,12 +178,12 @@ export async function processImage(
     }
     const planChanged = plan.changed || limited;
 
-    let canvas = render(bitmap, plan);
+    canvas = render(bitmap, plan);
     let ctx = context(canvas);
     const padded = plan.dx > 0 || plan.dy > 0 || plan.dw < plan.width || plan.dh < plan.height;
     let pixels: Uint8ClampedArray | null = null;
     const read = (): Uint8ClampedArray =>
-      (pixels ??= ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+      (pixels ??= ctx.getImageData(0, 0, canvas!.width, canvas!.height).data);
     const hasAlpha = padded || (header.mayHaveAlpha && hasTransparency(read()));
     const webp = await canEncode('webp');
     // 只有原格式写不出来、要在 PNG 和 JPEG 之间挑时才需要判断像不像照片
@@ -138,6 +201,8 @@ export async function processImage(
     const fill = hasAlpha && (format === 'jpeg' || options.background === 'fill');
     if (fill) {
       flatten(ctx, canvas, options.color);
+      // 铺底色改变了画布像素，作废铺底前缓存的像素快照
+      pixels = null;
       notes.push({ code: 'alpha-filled', params: { color: options.color } });
     }
 
@@ -154,7 +219,8 @@ export async function processImage(
           : null;
     if (reason !== null) {
       release(canvas);
-      return kept(file, bytes, format, source, sourceFormat, options, [
+      canvas = null;
+      return await kept(file, format, source, sourceFormat, options, [
         reason,
         ...dpiNote(format, options),
       ]);
@@ -164,14 +230,25 @@ export async function processImage(
       target: OffscreenCanvas,
       quality: number,
       colors: number,
+      prepared?: PreparedPng,
+      pngLevel?: PngEncodeOptions['level'],
     ): Promise<Encoded> => {
       signal?.throwIfAborted();
       if (format === 'png') {
-        const data = context(target).getImageData(0, 0, target.width, target.height).data;
-        const png = encodePng(
-          { width: target.width, height: target.height, data },
-          { colors, dpi: options.dpi },
-        );
+        const png =
+          prepared !== undefined
+            ? encodePreparedPng(prepared, { colors, dpi: options.dpi, level: pngLevel })
+            : encodePng(
+                {
+                  width: target.width,
+                  height: target.height,
+                  data:
+                    target === canvas && pixels !== null
+                      ? pixels
+                      : context(target).getImageData(0, 0, target.width, target.height).data,
+                },
+                { colors, dpi: options.dpi, level: pngLevel },
+              );
         return {
           blob: new Blob([png.bytes as BlobPart], { type: MIME.png }),
           size: png.bytes.length,
@@ -193,10 +270,22 @@ export async function processImage(
       const target = options.targetBytes;
       let result: { result: Encoded; fits: boolean } | null = null;
       for (let round = 0; round < 6; round++) {
-        result =
-          format === 'png'
-            ? await firstFit(TARGET_PNG_COLORS, (colors) => encodeAt(canvas, 0, colors), target)
-            : await searchQuality((quality) => encodeAt(canvas, quality, 0), target);
+        if (format === 'png') {
+          const data =
+            round === 0 && pixels !== null
+              ? pixels
+              : ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          const prepared = preparePngInput({ width: canvas.width, height: canvas.height, data });
+          // 首轮试全部档位（firstFit 先测 32 色快败再二分）；缩图轮跳过无损 0
+          const candidates = round === 0 ? TARGET_PNG_COLORS : TARGET_PNG_COLORS.slice(1);
+          result = await firstFit(
+            candidates,
+            (colors) => encodeAt(canvas!, 0, colors, prepared, 6),
+            target,
+          );
+        } else {
+          result = await searchQuality((quality) => encodeAt(canvas!, quality, 0), target);
+        }
         if (result.fits || Math.max(plan.width, plan.height) <= 64) break;
         plan = shrinkPlan(plan, shrinkFactor(result.result.size, target));
         release(canvas);
@@ -225,6 +314,7 @@ export async function processImage(
     const width = canvas.width;
     const height = canvas.height;
     release(canvas);
+    canvas = null;
     if (
       keepOriginal({
         sourceFormat,
@@ -235,7 +325,7 @@ export async function processImage(
         outputSize: encoded.size,
       })
     ) {
-      return kept(file, bytes, format, source, sourceFormat, options, [
+      return await kept(file, format, source, sourceFormat, options, [
         { code: 'not-smaller' },
         ...dpiNote(format, options),
       ]);
@@ -255,6 +345,7 @@ export async function processImage(
     if (error instanceof UnsupportedEncodingError) throw new ImageError('encode', error.message);
     throw error;
   } finally {
+    if (canvas !== null) release(canvas);
     bitmap.close();
   }
 }
@@ -264,22 +355,23 @@ function dpiNote(format: EncodeFormat, options: ImageJobOptions): ImageNote[] {
   return format === 'webp' && options.dpi > 0 ? [{ code: 'dpi-ignored' }] : [];
 }
 
-/** 原文件原样给出；要写 DPI 的 JPEG / PNG 只改头部 */
-function kept(
+/** 原文件原样给出；改 MIME 走零拷贝 slice，只在需要写 DPI 时才读全文件打补丁 */
+async function kept(
   file: Blob,
-  bytes: Uint8Array,
   format: EncodeFormat,
   source: { width: number; height: number },
   sourceFormat: SourceFormat,
   options: ImageJobOptions,
   notes: ImageNote[],
-): ProcessResult {
-  let blob =
-    file.type === MIME[format] ? file : new Blob([bytes as BlobPart], { type: MIME[format] });
+): Promise<ProcessResult> {
+  let blob: Blob;
   if (options.dpi > 0 && format !== 'webp') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
     const patched =
       format === 'jpeg' ? setJpegDpi(bytes, options.dpi) : setPngDpi(bytes, options.dpi);
     blob = new Blob([patched as BlobPart], { type: MIME[format] });
+  } else {
+    blob = file.type === MIME[format] ? file : file.slice(0, file.size, MIME[format]);
   }
   return {
     blob,

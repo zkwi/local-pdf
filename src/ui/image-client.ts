@@ -15,6 +15,10 @@ import type {
 
 /** 并行几张由调用方按设备决定（手机一张一张来），这里只兜一个总数 */
 const MAX_WORKERS = 3;
+/** 未知尺寸图片的保守中等估算：避免独占整池退化成单线程，同时仍受单张上限约束 */
+const UNKNOWN_PIXELS_CAP = 12_000_000;
+/** 全池空闲这么久后自动 terminate 闲置 Worker 释放内存 */
+export const IDLE_TIMEOUT_MS = 60_000;
 
 export class ImageJobError extends Error {
   constructor(
@@ -51,8 +55,34 @@ interface Slot {
 const slots: Slot[] = [];
 const waiting: Pending[] = [];
 let seq = 0;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 const abortError = (): Error => new DOMException('cancelled', 'AbortError');
+
+function estimatePixels(pixels: number | undefined, maxPixels: number): number {
+  if (pixels !== undefined) return Math.min(maxPixels, pixels);
+  return Math.max(1, Math.min(Math.floor(maxPixels / 2), UNKNOWN_PIXELS_CAP));
+}
+
+function clearIdleTimer(): void {
+  if (idleTimer !== null) {
+    clearTimeout(idleTimer);
+    idleTimer = null;
+  }
+}
+
+function scheduleIdleCleanup(): void {
+  if (waiting.length > 0 || slots.some((slot) => slot.active !== null)) return;
+  if (!slots.some((slot) => slot.worker !== null)) return;
+  clearIdleTimer();
+  idleTimer = setTimeout(() => {
+    idleTimer = null;
+    if (waiting.length > 0 || slots.some((slot) => slot.active !== null)) return;
+    for (const slot of slots) stop(slot);
+    slots.length = 0;
+  }, IDLE_TIMEOUT_MS);
+  (idleTimer as { unref?: () => void }).unref?.();
+}
 
 function stop(slot: Slot): void {
   slot.worker?.terminate();
@@ -96,7 +126,11 @@ function spawn(slot: Slot): Worker {
 function pump(): void {
   for (;;) {
     const next = waiting[0];
-    if (next === undefined) return;
+    if (next === undefined) {
+      scheduleIdleCleanup();
+      return;
+    }
+    clearIdleTimer();
     const busy = slots.filter((slot) => slot.active !== null);
     const inflight = busy.reduce((sum, slot) => sum + (slot.active?.pixels ?? 0), 0);
     // 严格按先来后到：排头这张放不下就等，不让后面的小图插队，免得大图一直轮不到
@@ -138,11 +172,12 @@ export function processInWorker(
     };
     const job: Pending = {
       request: { type: 'process', id: ++seq, ...input },
-      pixels: Math.min(input.maxPixels, pixels ?? input.maxPixels),
+      pixels: estimatePixels(pixels, input.maxPixels),
       resolve,
       reject,
       detach: () => signal?.removeEventListener('abort', onAbort),
     };
+    clearIdleTimer();
     signal?.addEventListener('abort', onAbort, { once: true });
     waiting.push(job);
     pump();

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { processImage } from '../src/core/image/compress.ts';
 import { setJpegDpi } from '../src/core/image/jpeg.ts';
 import {
   chooseFormat,
@@ -6,14 +7,21 @@ import {
   firstFit,
   keepOriginal,
   limitPlan,
+  MAX_SIDE,
   outputName,
   planResize,
   searchQuality,
   shrinkFactor,
 } from '../src/core/image/plan.ts';
 import type { ImageJobOptions } from '../src/core/image/plan.ts';
+import { encodePng } from '../src/core/image/png.ts';
 import { displaySize, sniffImage } from '../src/core/image/sniff.ts';
-import { svgIntrinsicSize, svgLength } from '../src/core/image/svg.ts';
+import {
+  ensureSvgNamespace,
+  planSvgViewport,
+  svgIntrinsicSize,
+  svgLength,
+} from '../src/core/image/svg.ts';
 
 const base: ImageJobOptions = {
   output: 'keep',
@@ -165,12 +173,33 @@ describe('按目标大小找画质', () => {
     expect(r.quality).toBe(0.3);
   });
 
-  it('PNG 依次试颜色数；都不够小时返回最小的', async () => {
-    const sizes: Record<number, number> = { 0: 900, 256: 500, 128: 300, 64: 200 };
-    const encode = async (c: number) => ({ size: sizes[c] ?? 150 });
-    expect((await firstFit([0, 256, 128, 64], encode, 350)).candidate).toBe(128);
-    const miss = await firstFit([0, 256, 128, 64], encode, 50);
-    expect([miss.candidate, miss.fits]).toEqual([64, false]);
+  it('PNG 先试最低档快败，满足时二分定位最高可用档', async () => {
+    const sizes: Record<number, number> = { 0: 900, 256: 500, 128: 300, 64: 200, 32: 150 };
+    const hitCalls: number[] = [];
+    const hit = await firstFit(
+      [0, 256, 128, 64, 32],
+      async (c) => {
+        hitCalls.push(c);
+        return { size: sizes[c] };
+      },
+      350,
+    );
+    expect([hit.candidate, hit.fits]).toEqual([128, true]);
+    // 跳过最慢的无损 0（256 已经不满足）
+    expect(hitCalls).not.toContain(0);
+
+    const missCalls: number[] = [];
+    const miss = await firstFit(
+      [0, 256, 128, 64, 32],
+      async (c) => {
+        missCalls.push(c);
+        return { size: sizes[c] };
+      },
+      50,
+    );
+    expect([miss.candidate, miss.fits]).toEqual([32, false]);
+    // 最低档都不满足时只编码 1 次立刻快败
+    expect(missCalls).toEqual([32]);
   });
 
   it('缩小倍数在 0.5～0.9 之间', () => {
@@ -315,9 +344,68 @@ describe('JPEG DPI', () => {
     expect([out[2], out[3], out[13], (out[14] << 8) | out[15]]).toEqual([0xff, 0xe0, 1, 96]);
     expect([...out.subarray(20, 22)]).toEqual([0xff, 0xe1]);
   });
+
+  it('带 EXIF IFD0 XResolution/YResolution/ResolutionUnit 时同步原地更新（小端和大端）', () => {
+    const makeExifJpeg = (little: boolean, xDpi: number, yDpi: number, unit: number) => {
+      // TIFF 头 8B + IFD count 2B + 3 条目 36B + nextIFD 4B + XRes 8B + YRes 8B = 66B
+      const tiff = new Uint8Array(66);
+      const v = new DataView(tiff.buffer);
+      tiff[0] = little ? 0x49 : 0x4d;
+      tiff[1] = little ? 0x49 : 0x4d;
+      v.setUint16(2, 42, little);
+      v.setUint32(4, 8, little);
+      v.setUint16(8, 3, little);
+      // 0x011A XResolution RATIONAL @ offset 50
+      v.setUint16(10, 0x011a, little);
+      v.setUint16(12, 5, little);
+      v.setUint32(14, 1, little);
+      v.setUint32(18, 50, little);
+      // 0x011B YResolution RATIONAL @ offset 58
+      v.setUint16(22, 0x011b, little);
+      v.setUint16(24, 5, little);
+      v.setUint32(26, 1, little);
+      v.setUint32(30, 58, little);
+      // 0x0128 ResolutionUnit SHORT inline
+      v.setUint16(34, 0x0128, little);
+      v.setUint16(36, 3, little);
+      v.setUint32(38, 1, little);
+      v.setUint16(42, unit, little);
+      v.setUint32(46, 0, little);
+      v.setUint32(50, xDpi, little);
+      v.setUint32(54, 1, little);
+      v.setUint32(58, yDpi, little);
+      v.setUint32(62, 1, little);
+      const app1Len = 2 + 6 + tiff.length;
+      return bytes(
+        [0xff, 0xd8, 0xff, 0xe1, app1Len >> 8, app1Len & 255],
+        'Exif',
+        [0, 0],
+        [...tiff],
+        [0xff, 0xd9],
+      );
+    };
+    for (const little of [true, false]) {
+      const src = makeExifJpeg(little, 72, 72, 3);
+      const beforeCopy = src.slice();
+      const out = setJpegDpi(src, 300);
+      // 原数组不被原地修改
+      expect(src).toEqual(beforeCopy);
+      // 插入的 JFIF APP0 为 300 DPI
+      expect([out[13], (out[14] << 8) | out[15], (out[16] << 8) | out[17]]).toEqual([1, 300, 300]);
+      // EXIF APP1 移至 offset 20，TIFF 起点 = 20 + 4 + 6 = 30
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      const tiff = 30;
+      expect(view.getUint32(tiff + 50, little)).toBe(300);
+      expect(view.getUint32(tiff + 54, little)).toBe(1);
+      expect(view.getUint32(tiff + 58, little)).toBe(300);
+      expect(view.getUint32(tiff + 62, little)).toBe(1);
+      // ResolutionUnit 从 3（cm）同步更新为 2（inch）
+      expect(view.getUint16(tiff + 42, little)).toBe(2);
+    }
+  });
 });
 
-describe('SVG 尺寸', () => {
+describe('SVG 尺寸与边界', () => {
   it('单位换算', () => {
     expect(svgLength('96')).toBe(96);
     expect(svgLength('1in')).toBe(96);
@@ -325,7 +413,7 @@ describe('SVG 尺寸', () => {
     expect(svgLength('50%')).toBeNull();
     expect(svgLength('auto')).toBeNull();
   });
-  it('width/height 优先，缺了按 viewBox 补，都没有按 300×150', () => {
+  it('width/height 优先，缺了按 viewBox 补，都没有按 300×150；物理单位向上取整防裁边', () => {
     expect(svgIntrinsicSize('<svg width="200" height="100">')).toEqual({ width: 200, height: 100 });
     expect(svgIntrinsicSize('<svg viewBox="0 0 40 20">')).toEqual({ width: 40, height: 20 });
     expect(svgIntrinsicSize('<svg width="80" viewBox="0 0 40 20">')).toEqual({
@@ -336,5 +424,113 @@ describe('SVG 尺寸', () => {
       svgIntrinsicSize('<!-- <svg width="1"> --><svg height="10" viewBox="0,0,40,20">'),
     ).toEqual({ width: 20, height: 10 });
     expect(svgIntrinsicSize('<svg>')).toEqual({ width: 300, height: 150 });
+    // 10mm = 37.795px, 5mm = 18.898px → 向上取整为 38 × 19
+    expect(svgIntrinsicSize('<svg width="10mm" height="5mm">')).toEqual({ width: 38, height: 19 });
+  });
+
+  it('自动补齐缺失的 xmlns，已有 xmlns 时不重复添加', () => {
+    const fixed = ensureSvgNamespace('<svg width="40" height="20"><rect/></svg>');
+    expect(fixed).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect/></svg>',
+    );
+    const withComment = ensureSvgNamespace(
+      '<!-- <svg> -->\n<svg viewBox="0 0 10 10"><path/></svg>',
+    );
+    expect(withComment).toBe(
+      '<!-- <svg> -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path/></svg>',
+    );
+    const existing = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>';
+    expect(ensureSvgNamespace(existing)).toBe(existing);
+  });
+
+  it('窄长横幅 SVG 走 cover 裁切时通过改写 viewBox 实现，输出尺寸不超 MAX_SIDE', () => {
+    const intrinsic = { width: 1000, height: 10 };
+    const plan = planResize(
+      intrinsic,
+      { ...base, resize: 'exact', exactWidth: 1000, exactHeight: 1000, fit: 'cover' },
+      true,
+    );
+    const vp = planSvgViewport('0 0 1000 10', intrinsic, plan);
+    expect(vp.width).toBe(1000);
+    expect(vp.height).toBe(1000);
+    expect(vp.width).toBeLessThanOrEqual(MAX_SIDE);
+    expect(vp.height).toBeLessThanOrEqual(MAX_SIDE);
+    expect(vp.viewBox).toBe('495 0 10 10');
+
+    // 非零 viewBox 原点 + preserveAspectRatio="none"
+    const shifted = planSvgViewport('100 50 200 20', intrinsic, plan, 'none');
+    expect(shifted.width).toBe(1000);
+    expect(shifted.height).toBe(1000);
+    expect(shifted.viewBox).toBe('199 50 2 20');
+  });
+});
+
+describe('原样保留极速短路', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** 最小合法 JPEG（带 SOF0 尺寸 800×600 和 JFIF 头） */
+  const sampleJpeg = bytes(
+    [0xff, 0xd8, 0xff, 0xe0, 0, 16],
+    'JFIF',
+    [0, 1, 1, 0, 0, 1, 0, 1, 0, 0],
+    [0xff, 0xc0, 0, 11, 8, 600 >> 8, 600 & 255, 800 >> 8, 800 & 255, 3, 1, 17, 0],
+    [0xff, 0xd9],
+  );
+
+  it('JPG 命中 keepUnchanged / within-target 时不调用 createImageBitmap 直接返回原图', async () => {
+    const decodeSpy = vi.fn(() => Promise.reject(new Error('should not decode')));
+    vi.stubGlobal('createImageBitmap', decodeSpy);
+    const file = new Blob([sampleJpeg as BlobPart], { type: 'application/octet-stream' });
+
+    const unchanged = await processImage({
+      file,
+      options: { ...base, output: 'jpeg', keepUnchanged: true },
+      maxPixels: 50_000_000,
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
+    expect(unchanged.kept).toBe(true);
+    expect([unchanged.width, unchanged.height]).toEqual([800, 600]);
+    expect(unchanged.blob.type).toBe('image/jpeg');
+    expect(unchanged.notes.map((n) => n.code)).toEqual(['unchanged']);
+
+    const within = await processImage({
+      file,
+      options: { ...base, output: 'keep', targetBytes: 1024, dpi: 300 },
+      maxPixels: 50_000_000,
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
+    expect(within.kept).toBe(true);
+    expect(within.notes.map((n) => n.code)).toEqual(['within-target']);
+    const patched = new Uint8Array(await within.blob.arrayBuffer());
+    expect([patched[13], (patched[14] << 8) | patched[15]]).toEqual([1, 300]);
+  });
+
+  it('带透明通道 PNG 在 background=keep 时命中短路，在 background=fill 时必须解码检查透明度', async () => {
+    const decodeSpy = vi.fn(() => Promise.reject(new Error('decode-triggered')));
+    vi.stubGlobal('createImageBitmap', decodeSpy);
+    const rgbaPng = encodePng(
+      { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4).fill(128) },
+      { colors: 0, dpi: 0 },
+    ).bytes;
+    const file = new Blob([rgbaPng as BlobPart], { type: 'image/png' });
+
+    const fast = await processImage({
+      file,
+      options: { ...base, output: 'keep', keepUnchanged: true, background: 'keep' },
+      maxPixels: 50_000_000,
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
+    expect(fast.kept).toBe(true);
+
+    await expect(
+      processImage({
+        file,
+        options: { ...base, output: 'keep', keepUnchanged: true, background: 'fill' },
+        maxPixels: 50_000_000,
+      }),
+    ).rejects.toThrow('decode-triggered');
+    expect(decodeSpy).toHaveBeenCalledTimes(1);
   });
 });

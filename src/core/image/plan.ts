@@ -290,20 +290,37 @@ export async function searchQuality<T extends Sized>(
   return { ...best, fits: true };
 }
 
-/** 依次试候选，返回第一个够小的；都不够小返回最小的那个 */
+/**
+ * 候选按「画质从高到低 / 体积从大到小」排列，找能压进 target 以内的第一个（最高画质）：
+ * 先测最省的末项快速判失败（省去缩图轮的无用高档编码），末项满足再在前面二分定位最高可用档。
+ */
 export async function firstFit<C, T extends Sized>(
   candidates: readonly C[],
   encode: (candidate: C) => Promise<T>,
   target: number,
 ): Promise<{ result: T; candidate: C; fits: boolean }> {
-  let smallest: { result: T; candidate: C } | null = null;
-  for (const candidate of candidates) {
-    const result = await encode(candidate);
-    if (result.size <= target) return { result, candidate, fits: true };
-    if (smallest === null || result.size < smallest.result.size) smallest = { result, candidate };
+  if (candidates.length === 0) throw new Error('no candidates');
+  const lastIndex = candidates.length - 1;
+  const lastCandidate = candidates[lastIndex];
+  const lastResult = await encode(lastCandidate);
+  if (lastResult.size > target) {
+    return { result: lastResult, candidate: lastCandidate, fits: false };
   }
-  if (smallest === null) throw new Error('no candidates');
-  return { ...smallest, fits: false };
+  let best = { result: lastResult, candidate: lastCandidate };
+  let low = 0;
+  let high = lastIndex - 1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const candidate = candidates[mid];
+    const result = await encode(candidate);
+    if (result.size <= target) {
+      best = { result, candidate };
+      high = mid - 1;
+    } else {
+      low = mid + 1;
+    }
+  }
+  return { ...best, fits: true };
 }
 
 /**

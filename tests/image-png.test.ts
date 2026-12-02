@@ -1,6 +1,6 @@
 import { unzlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { encodePng, setPngDpi } from '../src/core/image/png.ts';
+import { encodePng, encodePreparedPng, preparePngInput, setPngDpi } from '../src/core/image/png.ts';
 import { quantize } from '../src/core/image/quantize.ts';
 import { crc32 } from '../src/core/util/crc32.ts';
 
@@ -257,5 +257,95 @@ describe('减色', () => {
     };
     const flat = quantize(src.data, 96, 32, 8, { dither: 0 });
     expect(columnError(dithered)).toBeLessThan(columnError(flat) / 2);
+  });
+
+  it('a=255 独立分桶与聚类：混合 a=242 半透明图量化后所有原不透明像素仍严格为 a=255', () => {
+    const src = image(80, 32, (x, y) => {
+      const r = (120 + x) & 255;
+      const g = (60 + y * 3) & 255;
+      const b = (40 + ((x + y) & 31)) & 255;
+      const a = x < 40 ? 255 : x < 64 ? 242 : 0;
+      return [r, g, b, a];
+    });
+    for (const dither of [0, 0.85]) {
+      const q = quantize(src.data, src.width, src.height, 16, { dither });
+      for (let p = 0; p < src.width * src.height; p++) {
+        const srcA = src.data[p * 4 + 3];
+        const outA = q.palette[q.indices[p] * 4 + 3];
+        if (srcA === 255) expect(outA).toBe(255);
+        else if (srcA === 0) expect(outA).toBe(0);
+      }
+    }
+    const decoded = decodePng(encodePng(src, { colors: 16, dpi: 0 }).bytes);
+    for (let p = 0; p < src.width * src.height; p++) {
+      if (src.data[p * 4 + 3] === 255) expect(decoded.rgba[p * 4 + 3]).toBe(255);
+    }
+  });
+
+  it('1000px 宽幅慢渐变与半透明阴影渐变：抖动误差明显低于无抖动', () => {
+    // 1000px 宽只跨越 120 级灰度，相邻像素绝大多数相等（contrast === 0）
+    const slow = image(1000, 32, (x) => {
+      const v = Math.round((x * 120) / 999);
+      return [v, v, v, 255];
+    });
+    const slowFlat = quantize(slow.data, slow.width, slow.height, 8, { dither: 0 });
+    const slowDith = quantize(slow.data, slow.width, slow.height, 8, { dither: 0.85 });
+    const meanColErr = (
+      img: ReturnType<typeof image>,
+      q: ReturnType<typeof quantize>,
+      channel: number,
+    ): number => {
+      let total = 0;
+      for (let x = 0; x < img.width; x++) {
+        let sum = 0;
+        for (let y = 0; y < img.height; y++) {
+          sum += q.palette[q.indices[y * img.width + x] * 4 + channel];
+        }
+        total += Math.abs(sum / img.height - img.data[x * 4 + channel]);
+      }
+      return total / img.width;
+    };
+    expect(meanColErr(slow, slowDith, 0)).toBeLessThan(meanColErr(slow, slowFlat, 0) / 2);
+
+    // 400px 半透明阴影渐变：alpha 通道同步扩散误差
+    const shadow = image(400, 32, (x) => [20, 20, 20, Math.round(1 + (x * 253) / 399)]);
+    const shadowFlat = quantize(shadow.data, shadow.width, shadow.height, 8, { dither: 0 });
+    const shadowDith = quantize(shadow.data, shadow.width, shadow.height, 8, { dither: 0.85 });
+    expect(meanColErr(shadow, shadowDith, 3)).toBeLessThan(meanColErr(shadow, shadowFlat, 3) / 2);
+  });
+
+  it('256 级灰度图在 colors=32 时正常有损减色并显著缩小，colors=256/0 保持无损灰度', () => {
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed >>> 24;
+    };
+    const gray256 = image(256, 128, (x) => {
+      const v = (x + (rand() & 63)) & 255;
+      return [v, v, v, 255];
+    });
+    const lossless = encodePng(gray256, { colors: 0, dpi: 0 });
+    expect(lossless.lossy).toBe(false);
+    expect(decodePng(lossless.bytes).colorType).toBe(0);
+
+    const standard = encodePng(gray256, { colors: 256, dpi: 0 });
+    expect(standard.lossy).toBe(false);
+    expect(decodePng(standard.bytes).colorType).toBe(0);
+
+    const reduced = encodePng(gray256, { colors: 32, dpi: 0 });
+    const decoded = decodePng(reduced.bytes);
+    expect(reduced.lossy).toBe(true);
+    expect(reduced.paletteSize).toBeLessThanOrEqual(32);
+    expect(decoded.colorType).toBe(3);
+    expect(reduced.bytes.length).toBeLessThan(lossless.bytes.length * 0.85);
+  });
+
+  it('preparePngInput 复用预处理结果与独立 encodePng 输出逐字节一致', () => {
+    const prepared = preparePngInput(photo);
+    for (const colors of [0, 256, 64, 32]) {
+      const reused = encodePreparedPng(prepared, { colors, dpi: 150, level: 6 });
+      const fresh = encodePng(photo, { colors, dpi: 150, level: 6 });
+      expect(reused).toEqual(fresh);
+    }
   });
 });

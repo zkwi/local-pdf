@@ -1,6 +1,7 @@
 import { zlibSync } from 'fflate';
 import { crc32 } from '../util/crc32.ts';
-import { quantize } from './quantize.ts';
+import { prepareQuantize, quantizePrepared } from './quantize.ts';
+import type { QuantizeInput } from './quantize.ts';
 
 /**
  * 自己写 PNG，而不是用画布的 convertToBlob：浏览器追求编码速度，压得很松，
@@ -140,6 +141,9 @@ function packIndexed(
   return raw;
 }
 
+/** 大于这个像素数时默认 deflate 用 6 级（9 级在 6MP+ 减色图上耗时约 2×、体积仅差 ~1%） */
+const FAST_DEFLATE_PIXELS = 2_000_000;
+
 /** 8 位多通道图：每行试五种滤波器，取差值绝对值之和最小的（libpng 的经典启发式） */
 function filterRows(
   pixels: Uint8Array,
@@ -149,45 +153,96 @@ function filterRows(
 ): Uint8Array {
   const stride = width * channels;
   const raw = new Uint8Array((stride + 1) * height);
-  const candidates = [0, 1, 2, 3, 4].map(() => new Uint8Array(stride));
+  const c1 = new Uint8Array(stride);
+  const c2 = new Uint8Array(stride);
+  const c3 = new Uint8Array(stride);
+  const c4 = new Uint8Array(stride);
   const zero = new Uint8Array(stride);
   for (let y = 0; y < height; y++) {
     const line = pixels.subarray(y * stride, y * stride + stride);
     const prev = y === 0 ? zero : pixels.subarray((y - 1) * stride, y * stride);
+
+    // Filter 0 (None)：直接算分，不用额外拷贝
     let best = 0;
-    let bestScore = Infinity;
-    for (let f = 0; f < 5; f++) {
-      const out = candidates[f];
-      let score = 0;
-      for (let i = 0; i < stride; i++) {
-        const a = i >= channels ? line[i - channels] : 0;
-        const b = prev[i];
-        const c = i >= channels ? prev[i - channels] : 0;
-        let predicted = 0;
-        if (f === 1) predicted = a;
-        else if (f === 2) predicted = b;
-        else if (f === 3) predicted = (a + b) >> 1;
-        else if (f === 4) {
-          const p = a + b - c;
-          const pa = Math.abs(p - a);
-          const pb = Math.abs(p - b);
-          const pc = Math.abs(p - c);
-          predicted = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-        }
-        const v = (line[i] - predicted) & 0xff;
-        out[i] = v;
-        score += v < 128 ? v : 256 - v;
-        if (score >= bestScore) break;
-      }
-      if (score < bestScore) {
-        bestScore = score;
-        best = f;
-      }
+    let bestScore = 0;
+    for (let i = 0; i < stride; i++) {
+      const v = line[i];
+      bestScore += v < 128 ? v : 256 - v;
     }
-    // 提前跳出的只会是落选的滤波器，选中的那个一定算完整了
+
+    // Filter 1 (Sub)
+    let score = 0;
+    for (let i = 0; i < channels; i++) {
+      const v = line[i];
+      c1[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    for (let i = channels; i < stride && score < bestScore; i++) {
+      const v = (line[i] - line[i - channels]) & 0xff;
+      c1[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = 1;
+    }
+
+    // Filter 2 (Up)
+    score = 0;
+    for (let i = 0; i < stride && score < bestScore; i++) {
+      const v = (line[i] - prev[i]) & 0xff;
+      c2[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = 2;
+    }
+
+    // Filter 3 (Average)
+    score = 0;
+    for (let i = 0; i < channels; i++) {
+      const v = (line[i] - (prev[i] >> 1)) & 0xff;
+      c3[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    for (let i = channels; i < stride && score < bestScore; i++) {
+      const v = (line[i] - ((line[i - channels] + prev[i]) >> 1)) & 0xff;
+      c3[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = 3;
+    }
+
+    // Filter 4 (Paeth)：首像素 a=c=0 恒预测 b=prev[i]；其余用等价的 |b-c| / |a-c| / |a+b-2c|
+    score = 0;
+    for (let i = 0; i < channels; i++) {
+      const v = (line[i] - prev[i]) & 0xff;
+      c4[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    for (let i = channels; i < stride && score < bestScore; i++) {
+      const a = line[i - channels];
+      const b = prev[i];
+      const c = prev[i - channels];
+      const pa = Math.abs(b - c);
+      const pb = Math.abs(a - c);
+      const pc = Math.abs(a + b - 2 * c);
+      const predicted = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      const v = (line[i] - predicted) & 0xff;
+      c4[i] = v;
+      score += v < 128 ? v : 256 - v;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = 4;
+    }
+
     const row = y * (stride + 1);
     raw[row] = best;
-    raw.set(candidates[best], row + 1);
+    raw.set(best === 0 ? line : best === 1 ? c1 : best === 2 ? c2 : best === 3 ? c3 : c4, row + 1);
   }
   return raw;
 }
@@ -253,14 +308,38 @@ function encodeIndexed(
   );
 }
 
-export function encodePng(image: RgbaImage, options: PngEncodeOptions): PngEncodeResult {
-  const { width, height } = image;
+/** 预处理过的 PNG 像素和统计：按目标大小在同一张画布上连续试多档颜色数时复用 */
+export interface PreparedPng {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Uint8Array;
+  readonly info: Analysis;
+  quantizeInput: QuantizeInput | null;
+}
+
+export function preparePngInput(image: RgbaImage): PreparedPng {
   const data = normalized(image.data);
   const info = analyze(data);
+  return { width: image.width, height: image.height, data, info, quantizeInput: null };
+}
 
+export function encodePreparedPng(
+  prepared: PreparedPng,
+  options: PngEncodeOptions,
+): PngEncodeResult {
+  const { width, height, data, info } = prepared;
+  const level = options.level ?? (width * height > FAST_DEFLATE_PIXELS ? 6 : 9);
+  const effectiveOptions: PngEncodeOptions =
+    options.level === level ? options : { ...options, level };
+
+  // 只有未要求压到更少颜色时，才直接走无损（灰度或无损调色板）；
+  // 256 级灰度图在 colors=32/64 时也能正常进入有损减色。
+  const withinLimit =
+    options.colors === 0 || (info.colors !== null && info.colors.size <= options.colors);
   // 颜色本来就少：调色板是无损的，通常也最小；17 级以上的纯灰度图直接存灰度，省掉调色板
-  const grayLossless = info.gray && !info.alpha && (info.colors === null || info.colors.size > 16);
-  if (info.colors !== null && !grayLossless) {
+  const grayLossless =
+    info.gray && !info.alpha && (info.colors === null || info.colors.size > 16) && withinLimit;
+  if (info.colors !== null && withinLimit && !grayLossless) {
     const count = info.colors.size;
     const palette = new Uint8Array(count * 4);
     for (const [key, index] of info.colors) {
@@ -275,7 +354,7 @@ export function encodePng(image: RgbaImage, options: PngEncodeOptions): PngEncod
       indices[p] = info.colors.get(key) ?? 0;
     }
     return {
-      bytes: encodeIndexed(width, height, palette, count, indices, options),
+      bytes: encodeIndexed(width, height, palette, count, indices, effectiveOptions),
       paletteSize: count,
       lossy: false,
     };
@@ -283,11 +362,12 @@ export function encodePng(image: RgbaImage, options: PngEncodeOptions): PngEncod
 
   if (options.colors > 0 && !grayLossless) {
     // 颜色越少抖得越重，免得渐变出色带；平整色块和边缘不抖，由 quantize 按内容判断
-    const q = quantize(data, width, height, Math.min(256, options.colors), {
+    prepared.quantizeInput ??= prepareQuantize(data, width, height);
+    const q = quantizePrepared(prepared.quantizeInput, Math.min(256, options.colors), {
       dither: options.colors >= 128 ? 0.75 : 0.85,
     });
     return {
-      bytes: encodeIndexed(width, height, q.palette, q.count, q.indices, options),
+      bytes: encodeIndexed(width, height, q.palette, q.count, q.indices, effectiveOptions),
       paletteSize: q.count,
       lossy: true,
     };
@@ -318,11 +398,15 @@ export function encodePng(image: RgbaImage, options: PngEncodeOptions): PngEncod
       ihdr(width, height, 8, colorType),
       [],
       filterRows(packed, width, height, channels),
-      options,
+      effectiveOptions,
     ),
     paletteSize: 0,
     lossy: false,
   };
+}
+
+export function encodePng(image: RgbaImage, options: PngEncodeOptions): PngEncodeResult {
+  return encodePreparedPng(preparePngInput(image), options);
 }
 
 /**

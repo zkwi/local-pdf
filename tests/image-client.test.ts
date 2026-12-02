@@ -50,6 +50,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -111,10 +112,61 @@ describe('图片 Worker 池', () => {
     await expect(b).resolves.toEqual({ id: 2 });
   });
 
-  it('不知道像素数时按单张上限算，单独处理', async () => {
+  it('不知道像素数时用中等估算并发，不再独占整池退化成单线程', async () => {
     const { processInWorker } = await import('../src/ui/image-client.ts');
+    // 桌面 50MP 上限：未知尺寸按 12MP 记账，3 张全部并行（36MP <= 50MP）
+    for (let i = 0; i < 3; i++) {
+      void processInWorker({
+        file: new Blob(),
+        options: {} as ImageJobOptions,
+        maxPixels: 50_000_000,
+        pixels: undefined,
+      });
+    }
+    expect(started()).toEqual([1, 2, 3]);
+    expect(FakeWorker.all).toHaveLength(3);
+  });
+
+  it('未知像素在小预算下仍按单张上限的一半约束并发', async () => {
+    const { processInWorker } = await import('../src/ui/image-client.ts');
+    // maxPixels=50：每张未知图估 25，前两张并行（50<=50），第三张等待
     void processInWorker({ ...job(0), pixels: undefined });
-    void processInWorker(job(1));
-    expect(started()).toEqual([1]);
+    void processInWorker({ ...job(0), pixels: undefined });
+    void processInWorker({ ...job(0), pixels: undefined });
+    expect(started()).toEqual([1, 2]);
+    FakeWorker.all[0].finish();
+    expect(started()).toEqual([1, 2, 3]);
+  });
+
+  it('全池空闲超时后自动回收 Worker，再来新任务会重建；超时前新任务取消回收并复用', async () => {
+    vi.useFakeTimers();
+    const { IDLE_TIMEOUT_MS, processInWorker } = await import('../src/ui/image-client.ts');
+    const first = processInWorker(job(10));
+    expect(FakeWorker.all).toHaveLength(1);
+    FakeWorker.all[0].finish();
+    await expect(first).resolves.toEqual({ id: 1 });
+
+    // 未到空闲超时：新任务复用旧 Worker，且取消之前的回收计时
+    vi.advanceTimersByTime(IDLE_TIMEOUT_MS / 2);
+    expect(FakeWorker.all[0].terminated).toBe(false);
+    const second = processInWorker(job(10));
+    expect(FakeWorker.all).toHaveLength(1);
+    FakeWorker.all[0].finish();
+    await expect(second).resolves.toEqual({ id: 2 });
+
+    // 再过半个超时仍未回收（计时已重置）
+    vi.advanceTimersByTime(IDLE_TIMEOUT_MS - 1000);
+    expect(FakeWorker.all[0].terminated).toBe(false);
+
+    // 达到完整空闲超时后自动 terminate
+    vi.advanceTimersByTime(1000);
+    expect(FakeWorker.all[0].terminated).toBe(true);
+
+    // 回收后再来任务能自动拉起新 Worker
+    const third = processInWorker(job(10));
+    expect(FakeWorker.all).toHaveLength(2);
+    expect(FakeWorker.all[1].terminated).toBe(false);
+    FakeWorker.all[1].finish();
+    await expect(third).resolves.toEqual({ id: 3 });
   });
 });
