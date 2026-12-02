@@ -2,10 +2,12 @@ import { CJK_FONTS, standardFontName } from './fonts.ts';
 import type { CjkFont, FontFamilyClass } from './fonts.ts';
 import { PdfBuilder, fmt, latin1, pdfDate, pdfLiteral, pdfTextString } from './writer.ts';
 
-/** 嵌进 PDF 的一张图：JPEG 原样塞进去，其余是未压缩的 8 位采样，写入时 Flate 压缩 */
+/** 嵌进 PDF 的一张图：JPEG 原样塞进去，其余是未压缩的 8 位采样（可选 PNG Predictor 滤波），写入时 Flate 压缩 */
 export interface PdfImageSource {
   readonly filter: 'dct' | 'flate';
   readonly colorSpace: 'rgb' | 'gray';
+  /** FlateDecode 的 PNG 预测器（如 12 表示 PNG Up，每行前带 1 字节滤波标记） */
+  readonly predictor?: 12;
   readonly data: Uint8Array;
   readonly width: number;
   readonly height: number;
@@ -49,6 +51,7 @@ export class PdfDocument {
   readonly #images = new Map<string, Resource>();
   readonly #pageIds: number[] = [];
   readonly #options: PdfDocumentOptions;
+  #trailer: { readonly root: number; readonly info: number } | null = null;
 
   constructor(options: PdfDocumentOptions) {
     this.#options = options;
@@ -98,8 +101,13 @@ export class PdfDocument {
     const existing = this.#images.get(key);
     if (existing !== undefined) return existing.name;
     const name = `/Im${this.#images.size + 1}`;
-    const colorSpace = source.colorSpace === 'gray' ? '/DeviceGray' : '/DeviceRGB';
-    const dict = ` /Type /XObject /Subtype /Image /Width ${source.width} /Height ${source.height} /BitsPerComponent 8 /ColorSpace ${colorSpace}${source.filter === 'dct' ? ' /Filter /DCTDecode' : ''}`;
+    const colors = source.colorSpace === 'gray' ? 1 : 3;
+    const colorSpace = colors === 1 ? '/DeviceGray' : '/DeviceRGB';
+    const decodeParms =
+      source.filter === 'flate' && source.predictor !== undefined
+        ? ` /DecodeParms << /Predictor ${source.predictor} /Colors ${colors} /BitsPerComponent 8 /Columns ${source.width} >>`
+        : '';
+    const dict = ` /Type /XObject /Subtype /Image /Width ${source.width} /Height ${source.height} /BitsPerComponent 8 /ColorSpace ${colorSpace}${source.filter === 'dct' ? ' /Filter /DCTDecode' : decodeParms}`;
     const id = this.#builder.addStream(dict, source.data, source.filter === 'flate');
     this.#images.set(key, { name, id });
     return name;
@@ -130,7 +138,8 @@ export class PdfDocument {
     this.#pageIds.push(id);
   }
 
-  finish(): Uint8Array {
+  #finalize(): { readonly root: number; readonly info: number } {
+    if (this.#trailer !== null) return this.#trailer;
     if (this.#pageIds.length === 0) throw new Error('pdf has no pages');
     this.#builder.set(
       this.#pagesId,
@@ -142,6 +151,15 @@ export class PdfDocument {
     const info = this.#builder.add(
       `<< /Producer (Local PDF) /Creator (Local PDF)${title} /CreationDate ${pdfDate(new Date())} >>`,
     );
-    return this.#builder.build({ root: catalog, info });
+    this.#trailer = { root: catalog, info };
+    return this.#trailer;
+  }
+
+  finish(): Uint8Array {
+    return this.#builder.build(this.#finalize());
+  }
+
+  finishBlob(): Blob {
+    return this.#builder.buildBlob(this.#finalize());
   }
 }

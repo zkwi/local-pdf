@@ -65,6 +65,7 @@ export interface HtmlToPdfOptions {
 }
 
 export interface HtmlToPdfResult {
+  readonly blob: Blob;
   readonly bytes: Uint8Array;
   readonly pages: number;
   /** 没能嵌入的图片数量 */
@@ -147,13 +148,15 @@ export async function htmlToPdf(
         node.data = replaced.text;
       }
     }
-    canonicalize(doc.body);
+    for (const root of roots) {
+      if (root.dataset.lpCanonicalized !== '1') canonicalize(root);
+    }
     const ratios = baselineRatios(doc);
 
     const pages: PageBuild[] = [];
     sections.forEach((section, i) => {
       hooks.onProgress?.('layout', i, sections.length);
-      pages.push(...paginate(doc, section, ratios));
+      pages.push(...paginate(doc, section, ratios, i));
     });
     hooks.signal?.throwIfAborted();
 
@@ -190,8 +193,13 @@ export async function htmlToPdf(
       });
     });
     hooks.signal?.throwIfAborted();
+    const blob = pdf.finishBlob();
+    let cachedBytes: Uint8Array | undefined;
     return {
-      bytes: pdf.finish(),
+      blob,
+      get bytes(): Uint8Array {
+        return (cachedBytes ??= pdf.finish());
+      },
       pages: pages.length,
       imagesSkipped,
       unsupportedImageFormats: [...formats],
@@ -212,7 +220,7 @@ async function openFrame(signal?: AbortSignal): Promise<HTMLIFrameElement> {
     frame.tabIndex = -1;
     frame.style.cssText =
       'position:fixed;left:-100000px;top:0;width:1400px;height:1000px;border:0;visibility:hidden';
-    frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; connect-src data: blob:; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;padding:0}img{max-width:100%;height:auto}table{max-width:100%}tr,img{break-inside:avoid}h1,h2,h3,h4,h5,h6{break-after:avoid}</style></head><body></body></html>`;
+    frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; connect-src data: blob:; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;padding:0}img{max-width:100%;height:auto}table{max-width:100%}tr,img{break-inside:avoid}h1,h2,h3,h4,h5,h6{break-after:avoid}p,li,pre,blockquote{orphans:2;widows:2}</style></head><body></body></html>`;
     frame.onload = () => resolve(frame);
     frame.onerror = () => reject(new Error('render frame failed to load'));
     document.body.append(frame);
@@ -247,7 +255,7 @@ export function canonicalize(root: HTMLElement): void {
   const view = root.ownerDocument.defaultView;
   if (view === null) return;
   const writes: (() => void)[] = [];
-  for (const el of root.querySelectorAll<HTMLElement>('*')) {
+  for (const el of [root, ...root.querySelectorAll<HTMLElement>('*')]) {
     const s = view.getComputedStyle(el);
     const stack = canonicalStack(classifyFamily(s.fontFamily));
     if (s.fontFamily !== stack) writes.push(() => (el.style.fontFamily = stack));
@@ -287,7 +295,12 @@ function mount(doc: Document, el: HTMLElement, width: number): HTMLElement {
   return box;
 }
 
-function paginate(doc: Document, section: Section, ratios: BaselineRatio): PageBuild[] {
+function paginate(
+  doc: Document,
+  section: Section,
+  ratios: BaselineRatio,
+  sectionIndex = 0,
+): PageBuild[] {
   const g = section.geometry;
   const contentWidth = (g.width - g.margins.left - g.margins.right) * PT_TO_PX;
   const left = g.margins.left * PT_TO_PX;
@@ -309,12 +322,28 @@ function paginate(doc: Document, section: Section, ratios: BaselineRatio): PageB
 
   const pager = doc.createElement('div');
   pager.className = section.body.className;
+  pager.dataset.lpPager = String(sectionIndex);
   pager.style.cssText = `position:absolute;left:0;top:0;width:${contentWidth}px;height:${contentHeight}px;column-width:${contentWidth}px;column-gap:${COLUMN_GAP}px;column-fill:auto;overflow:visible;`;
   while (section.body.firstChild !== null) pager.append(section.body.firstChild);
+  // 限制长竖图不超过单页内容区高度，防止向下冲出纸底 MediaBox 被截断
+  const imgRule = doc.createElement('style');
+  imgRule.textContent = `[data-lp-pager="${sectionIndex}"] img{max-height:${contentHeight}px;width:auto;object-fit:contain}`;
+  doc.head.append(imgRule);
   const stage = doc.createElement('div');
   stage.style.cssText = `position:relative;width:${contentWidth}px;height:${contentHeight}px;margin-bottom:200px;`;
   stage.append(pager);
   doc.body.append(stage);
+
+  // Word 里带内联 width/height 的超高图会覆盖样式表规则，按比例收敛到 contentHeight 以内
+  for (const img of pager.querySelectorAll('img')) {
+    const r = img.getBoundingClientRect();
+    if (r.height > contentHeight + 0.5 && r.height > 0) {
+      const scale = contentHeight / r.height;
+      img.style.width = `${r.width * scale}px`;
+      img.style.height = `${contentHeight}px`;
+      img.style.maxHeight = `${contentHeight}px`;
+    }
+  }
 
   const bodyOps = extractOps(pager, {
     // 浏览器把宽度量化到布局像素；用未量化的 pt 换算值会在百页后累计错分到上一页。
@@ -390,6 +419,91 @@ async function encodeImage(img: HTMLImageElement, signal?: AbortSignal): Promise
   return encodeDrawable(img, img.naturalWidth, img.naturalHeight, 'auto');
 }
 
+/**
+ * 把页码域占位（"1"）替换成真实页码 / 总页数，并修正多位数（≥100 页）导致的水平偏移：
+ * - 右对齐：同组片段整体左移总增量，保持右缘贴齐页边距、不向左挤压也不向右溢出；
+ * - 居中对齐：整组左移总增量的一半，域右侧邻近文字按增量右移，保持居中且不重叠；
+ * - 左对齐：域右侧邻近文字按增量右移，不向右压住邻近文字。
+ */
+export function resolvePageFields(
+  ops: readonly DrawOp[],
+  pageNumber: number,
+  pageTotal: number,
+): DrawOp[] {
+  const fieldIndices: number[] = [];
+  for (let i = 0; i < ops.length; i++) {
+    const op = ops[i];
+    if (op.kind === 'text' && op.field !== undefined) fieldIndices.push(i);
+  }
+  if (fieldIndices.length === 0) return [...ops];
+
+  const out = [...ops];
+  const visited = new Set<number>();
+
+  for (const seedIdx of fieldIndices) {
+    if (visited.has(seedIdx)) continue;
+    const seed = ops[seedIdx] as TextRun;
+    const align = seed.align ?? 'left';
+
+    const sameLine: number[] = [];
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      if (op.kind !== 'text') continue;
+      if ((op.align ?? 'left') !== align) continue;
+      if (Math.abs(op.baseline - seed.baseline) <= Math.max(seed.size, op.size) * 0.5) {
+        sameLine.push(i);
+      }
+    }
+    sameLine.sort((a, b) => (ops[a] as TextRun).x - (ops[b] as TextRun).x);
+
+    // 同一基线可能左右分列（如左侧标题 + 右侧页码），按相邻间距切组，避免牵连远处文字
+    const groups: number[][] = [];
+    for (const idx of sameLine) {
+      const cur = ops[idx] as TextRun;
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup !== undefined) {
+        const prev = ops[lastGroup[lastGroup.length - 1]] as TextRun;
+        if (cur.x - (prev.x + prev.width) <= Math.max(prev.size, cur.size) * 4) {
+          lastGroup.push(idx);
+          continue;
+        }
+      }
+      groups.push([idx]);
+    }
+
+    for (const group of groups) {
+      if (!group.some((idx) => (ops[idx] as TextRun).field !== undefined)) continue;
+      let totalDelta = 0;
+      const replacements = new Map<number, { text: string; delta: number }>();
+      for (const idx of group) {
+        visited.add(idx);
+        const run = ops[idx] as TextRun;
+        if (run.field === undefined) continue;
+        const text = String(run.field === 'page' ? pageNumber : pageTotal);
+        const digitWidth =
+          run.width > 0 ? run.width / Math.max(1, run.text.length) : run.size * 0.56;
+        const delta = digitWidth * (text.length - run.text.length);
+        replacements.set(idx, { text, delta });
+        totalDelta += delta;
+      }
+      const baseShift = align === 'right' ? -totalDelta : align === 'center' ? -totalDelta / 2 : 0;
+      let acc = 0;
+      for (const idx of group) {
+        const run = ops[idx] as TextRun;
+        const rep = replacements.get(idx);
+        const shift = baseShift + acc;
+        if (rep !== undefined) {
+          out[idx] = { ...run, text: rep.text, x: run.x + shift, width: run.width + rep.delta };
+          acc += rep.delta;
+        } else if (shift !== 0) {
+          out[idx] = { ...run, x: run.x + shift };
+        }
+      }
+    }
+  }
+  return out;
+}
+
 function emitPage(
   pdf: PdfDocument,
   page: PageBuild,
@@ -401,7 +515,7 @@ function emitPage(
   const links: PdfLink[] = [];
   const H = page.geometry.height;
   const pt = (px: number): number => px * PX_TO_PT;
-  for (const op of page.ops) {
+  for (const op of resolvePageFields(page.ops, pageNumber, pageTotal)) {
     switch (op.kind) {
       case 'rect':
         cs.fillRect(pt(op.x), H - pt(op.y + op.height), pt(op.width), pt(op.height), op.color);
@@ -423,15 +537,7 @@ function emitPage(
         });
         break;
       case 'text':
-        // 页码域在版面里占位的是 "1"，这里换成真正的页码
-        emitText(
-          pdf,
-          cs,
-          op.field === undefined
-            ? op
-            : { ...op, text: String(op.field === 'page' ? pageNumber : pageTotal) },
-          H,
-        );
+        emitText(pdf, cs, op, H);
         break;
     }
   }

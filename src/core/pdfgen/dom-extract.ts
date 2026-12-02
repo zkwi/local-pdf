@@ -37,8 +37,11 @@ export interface TextRun {
   readonly strike: boolean;
   /** 页码域：版面里占位的文字是 "1"，写 PDF 时按页替换 */
   readonly field?: FieldKind;
+  /** 所在块级文本的对齐方式，用于百页文档多位数页码替换时修正水平偏移 */
+  readonly align?: TextAlign;
 }
 
+export type TextAlign = 'left' | 'center' | 'right';
 export type FieldKind = 'page' | 'pages';
 
 export interface RectFill {
@@ -99,11 +102,24 @@ export function parseColor(value: string): Rgb | null {
   if (value === '' || value === 'transparent') return null;
   const nums = value.match(/[\d.]+%?/g);
   if (nums === null || nums.length < 3) return null;
+  const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
   const channel = (s: string): number =>
-    s.endsWith('%') ? parseFloat(s) / 100 : parseFloat(s) / 255;
-  const alpha = nums.length >= 4 ? parseFloat(nums[3]) : 1;
+    clamp01(s.endsWith('%') ? parseFloat(s) / 100 : parseFloat(s) / 255);
+  const rawAlpha =
+    nums.length >= 4
+      ? nums[3].endsWith('%')
+        ? parseFloat(nums[3]) / 100
+        : parseFloat(nums[3])
+      : 1;
+  if (!Number.isFinite(rawAlpha)) return null;
+  const alpha = clamp01(rawAlpha);
   if (alpha <= 0.02) return null;
-  return [channel(nums[0]), channel(nums[1]), channel(nums[2])];
+  const r = channel(nums[0]);
+  const g = channel(nums[1]);
+  const b = channel(nums[2]);
+  if (alpha >= 0.999) return [r, g, b];
+  // PDF 绘制不带软蒙版，半透明色在白纸底上预乘，避免浅灰阴影/底纹变成纯黑
+  return [r * alpha + (1 - alpha), g * alpha + (1 - alpha), b * alpha + (1 - alpha)];
 }
 
 function transformText(text: string, mode: string): string {
@@ -150,6 +166,13 @@ interface TextStyle {
   readonly transform: string;
   readonly pre: boolean;
   readonly justify: boolean;
+  readonly align: TextAlign;
+}
+
+function resolveTextAlign(textAlign: string): TextAlign {
+  if (textAlign === 'center' || textAlign === '-webkit-center') return 'center';
+  if (textAlign === 'right' || textAlign === 'end' || textAlign === '-webkit-right') return 'right';
+  return 'left';
 }
 
 export function extractOps(root: Element, options: ExtractOptions): DrawOp[] {
@@ -180,6 +203,7 @@ export function extractOps(root: Element, options: ExtractOptions): DrawOp[] {
       transform: s.textTransform,
       pre: s.whiteSpace.startsWith('pre'),
       justify: s.textAlign === 'justify' || s.textAlign === 'justify-all',
+      align: resolveTextAlign(s.textAlign),
     };
   };
 
@@ -212,61 +236,139 @@ export function extractOps(root: Element, options: ExtractOptions): DrawOp[] {
       underline,
       strike,
       field,
+      align: style.align,
     });
   };
 
-  /** 逐字测量：换行、中西文切换、制表符、两端对齐的空格处都断开成新片段 */
+  /**
+   * 按同文种连续片段整段测量，遇多行/跨栏才对换行断点做二分查找（O(行数 × log 字数)），
+   * 避免长文档逐字符调用 getBoundingClientRect() 阻塞主线程；
+   * 两端对齐模式下西文按词切分、中日韩逐字定位。
+   */
   const scanRuns = (node: Text, style: TextStyle): Run[] => {
     const range = doc.createRange();
     const data = node.data;
     const runs: Run[] = [];
-    let cur: Run | null = null;
-    for (let i = 0; i < data.length; i++) {
-      const ch = data[i];
-      const cls = classifyChar(ch);
-      if (cls === 'skip') {
-        if (cur !== null) runs.push(cur);
-        cur = null;
-        continue;
+
+    const nonEmptyRects = (start: number, end: number): DOMRect[] => {
+      if (start >= end) return [];
+      range.setStart(node, start);
+      range.setEnd(node, end);
+      const raw = range.getClientRects();
+      const out: DOMRect[] = [];
+      for (let k = 0; k < raw.length; k++) {
+        const r = raw[k];
+        if (r.width > 0 && r.height > 0) out.push(r);
       }
-      range.setStart(node, i);
-      range.setEnd(node, i + 1);
-      const r = range.getBoundingClientRect();
-      const ws = /\s/.test(ch);
-      if (r.width === 0 && (ws || r.height === 0)) continue;
-      const at = options.fragmenter.locate(r);
-      // 半角空格不能并入 CID 字体的片段：PDF 的默认字宽会把它按全角输出，撑开代码和表头。
-      const cjk = cls === 'cjk';
-      const sameLine =
-        cur !== null &&
-        cur.page === at.page &&
-        Math.min(cur.bottom, r.bottom) - Math.max(cur.top, r.top) >
-          Math.min(cur.bottom - cur.top, r.height) * 0.5;
-      // 两端对齐时浏览器会拉开字距，每个词（中日韩则每个字）单独定位
-      const wordBreak = style.justify && (ws || cjk);
-      if (!sameLine || cur === null || cur.cjk !== cjk || wordBreak) {
-        if (cur !== null) runs.push(cur);
-        if (style.justify && ws) {
-          cur = null;
+      return out;
+    };
+
+    const sameLineRect = (a: DOMRectReadOnly, b: DOMRectReadOnly): boolean =>
+      options.fragmenter.locate(a).page === options.fragmenter.locate(b).page &&
+      Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) * 0.5;
+
+    const pushSlice = (
+      start: number,
+      end: number,
+      cjk: boolean,
+      premeasured?: readonly DOMRect[],
+    ): void => {
+      let a = start;
+      let b = end;
+      if (!style.pre) {
+        // 去掉首尾空白后以首个可见字符的精确坐标定位：
+        // 行首折叠空白不会引入错位，行内标签后的未折叠前导空格（如 </strong> text）也能保持真实词间距
+        while (a < b && /\s/.test(data[a])) a++;
+        while (b > a && /\s/.test(data[b - 1])) b--;
+      }
+      if (a >= b) return;
+      const rawText = data.slice(a, b);
+      if (rawText.trim() === '') return;
+      const rects =
+        premeasured !== undefined && a === start && b === end ? premeasured : nonEmptyRects(a, b);
+      if (rects.length === 0) return;
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      for (const r of rects) {
+        if (r.left < left) left = r.left;
+        if (r.top < top) top = r.top;
+        if (r.right > right) right = r.right;
+        if (r.bottom > bottom) bottom = r.bottom;
+      }
+      const normalized = style.pre ? rawText : rawText.replace(/\s+/g, ' ');
+      runs.push({
+        text: transformText(normalized, style.transform),
+        cjk,
+        page: options.fragmenter.locate(rects[0]).page,
+        left,
+        top,
+        right,
+        bottom,
+      });
+    };
+
+    const emitWrapped = (segStart: number, segEnd: number, cjk: boolean): void => {
+      let pos = segStart;
+      while (pos < segEnd) {
+        if (!style.pre) {
+          while (pos < segEnd && /\s/.test(data[pos])) pos++;
+          if (pos >= segEnd) break;
+        }
+        const allRects = nonEmptyRects(pos, segEnd);
+        if (allRects.length === 0) break;
+        const first = allRects[0];
+        if (allRects.length === 1 || allRects.every((r) => sameLineRect(first, r))) {
+          pushSlice(pos, segEnd, cjk, allRects);
+          break;
+        }
+        // 二分查找仍在首行/首栏内的最大结束位置
+        let lo = pos + 1;
+        let hi = segEnd;
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          const rs = nonEmptyRects(pos, mid);
+          if (rs.every((r) => sameLineRect(first, r))) lo = mid;
+          else hi = mid - 1;
+        }
+        pushSlice(pos, lo, cjk);
+        pos = lo;
+      }
+    };
+
+    if (style.justify) {
+      let i = 0;
+      while (i < data.length) {
+        const cls = classifyChar(data[i]);
+        if (cls === 'skip' || /\s/.test(data[i])) {
+          i++;
           continue;
         }
-        cur = {
-          text: '',
-          cjk,
-          page: at.page,
-          left: r.left,
-          top: r.top,
-          right: r.right,
-          bottom: r.bottom,
-        };
+        if (cls === 'cjk') {
+          pushSlice(i, i + 1, true);
+          i++;
+          continue;
+        }
+        const start = i;
+        while (i < data.length && classifyChar(data[i]) === 'latin' && !/\s/.test(data[i])) i++;
+        emitWrapped(start, i, false);
       }
-      cur.text += transformText(ch, style.transform);
-      cur.left = Math.min(cur.left, r.left);
-      cur.top = Math.min(cur.top, r.top);
-      cur.right = Math.max(cur.right, r.right);
-      cur.bottom = Math.max(cur.bottom, r.bottom);
+      return runs;
     }
-    if (cur !== null) runs.push(cur);
+
+    let i = 0;
+    while (i < data.length) {
+      const cls = classifyChar(data[i]);
+      if (cls === 'skip') {
+        i++;
+        continue;
+      }
+      const start = i;
+      while (i < data.length && classifyChar(data[i]) === cls) i++;
+      if (data.slice(start, i).trim() === '') continue;
+      emitWrapped(start, i, cls === 'cjk');
+    }
     return runs;
   };
 
@@ -293,7 +395,9 @@ export function extractOps(root: Element, options: ExtractOptions): DrawOp[] {
     const fieldAttr = parent.closest('[data-lp-field]')?.getAttribute('data-lp-field');
     const field: FieldKind | undefined =
       fieldAttr === 'page' || fieldAttr === 'pages' ? fieldAttr : undefined;
-    const simple = rects.length === 1 && (allLatin || allCjk) && !hasSkip && !style.justify;
+    // 带前导空白的节点不能走快路径：trim() 会抹掉前导空格却沿用含空格的 r.left，导致与前一行内元素粘连
+    const simple =
+      rects.length === 1 && (allLatin || allCjk) && !hasSkip && !style.justify && !/^\s/.test(data);
     if (simple) {
       const text = style.pre ? data : data.replace(/\s+/g, ' ').trim();
       const r = rects[0];

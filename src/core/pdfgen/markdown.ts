@@ -59,8 +59,8 @@ code { font-family: 'Courier New', monospace; font-size: 0.9em; background: #f0f
 pre { background: #f5f6f8; border: 1px solid #e3e5e8; border-radius: 6px; padding: 0.9em 1em; margin: 0 0 1em; white-space: pre-wrap; word-break: break-all; font-size: 0.875em; line-height: 1.5; }
 pre code { background: none; padding: 0; font-size: 1em; }
 blockquote { margin: 0 0 1em; padding: 0.1em 1em; color: #57606a; border-left: 0.25em solid #d0d7de; }
-table { border-collapse: collapse; margin: 0 0 1em; width: 100%; max-width: 100%; table-layout: fixed; }
-th, td { border: 1px solid #d0d7de; padding: 0.35em 0.8em; vertical-align: top; text-align: left; }
+table { border-collapse: collapse; margin: 0 0 1em; width: 100%; max-width: 100%; table-layout: auto; }
+th, td { border: 1px solid #d0d7de; padding: 0.35em 0.8em; vertical-align: top; text-align: left; overflow-wrap: anywhere; }
 th { background: #f5f6f8; font-weight: 700; }
 hr { border: 0; border-top: 2px solid #d0d7de; margin: 1.5em 0; }
 img { max-width: 100%; height: auto; }

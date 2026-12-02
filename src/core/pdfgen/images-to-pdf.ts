@@ -23,6 +23,7 @@ export interface ImagesToPdfHooks {
 }
 
 export interface ImagesToPdfResult {
+  readonly blob: Blob;
   readonly bytes: Uint8Array;
   readonly pages: number;
 }
@@ -77,5 +78,13 @@ export async function imagesToPdf(
     });
   }
   hooks.onProgress?.(items.length, items.length);
-  return { bytes: doc.finish(), pages: doc.pageCount };
+  const blob = doc.finishBlob();
+  let cachedBytes: Uint8Array | undefined;
+  return {
+    blob,
+    get bytes(): Uint8Array {
+      return (cachedBytes ??= doc.finish());
+    },
+    pages: doc.pageCount,
+  };
 }

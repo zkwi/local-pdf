@@ -1,7 +1,13 @@
+import './pdfjs-polyfill.ts';
+import { strToU8, zipSync } from 'fflate';
+import { getDocument, OPS } from 'pdfjs-dist';
 import { describe, expect, it } from 'vitest';
+import { installInContextPdfWorker } from '../src/core/pdf/pdfjs-runtime.ts';
 import { ContentStream } from '../src/core/pdfgen/content.ts';
 import { bulletFor, formatCounter, parseContent } from '../src/core/pdfgen/counters.ts';
 import { PdfDocument } from '../src/core/pdfgen/document.ts';
+import { parseColor } from '../src/core/pdfgen/dom-extract.ts';
+import type { TextRun } from '../src/core/pdfgen/dom-extract.ts';
 import {
   canonicalStack,
   classifyFamily,
@@ -10,10 +16,13 @@ import {
   isWinAnsi,
   standardFontName,
 } from '../src/core/pdfgen/fonts.ts';
+import { resolvePageFields } from '../src/core/pdfgen/html-to-pdf.ts';
 import { parseJpeg } from '../src/core/image/jpeg.ts';
 import { markdownToHtml } from '../src/core/pdfgen/markdown.ts';
 import { evaluateNumbering, parseNumberingCss } from '../src/core/pdfgen/numbering.ts';
 import { placeImage } from '../src/core/pdfgen/page-layout.ts';
+import { encodePngUpRgb } from '../src/core/pdfgen/raster.ts';
+import { extractKeepNextStyles, withPageFields } from '../src/core/pdfgen/word.ts';
 import { PdfBuilder, fmt, latin1, pdfTextString } from '../src/core/pdfgen/writer.ts';
 
 const text = (bytes: Uint8Array): string => new TextDecoder('latin1').decode(bytes);
@@ -259,5 +268,257 @@ describe('Markdown → HTML', () => {
     expect(html).toContain('<table>');
     expect(html).toContain('type="checkbox"');
     expect(html).toContain('<pre><code class="language-js">');
+  });
+});
+
+describe('颜色与半透明白底预乘', () => {
+  it('解析小数与百分比 alpha 并在白底预乘，极低透明直接忽略', () => {
+    expect(parseColor('')).toBeNull();
+    expect(parseColor('transparent')).toBeNull();
+    expect(parseColor('rgba(0, 0, 0, 0)')).toBeNull();
+    expect(parseColor('rgba(0, 0, 0, 0.02)')).toBeNull();
+    expect(parseColor('rgb(0 0 0 / 1%)')).toBeNull();
+
+    const gray = parseColor('rgba(0, 0, 0, 0.08)');
+    expect(gray).not.toBeNull();
+    expect(gray![0]).toBeCloseTo(0.92, 4);
+    expect(gray![1]).toBeCloseTo(0.92, 4);
+    expect(gray![2]).toBeCloseTo(0.92, 4);
+
+    const grayPct = parseColor('rgb(0 0 0 / 8%)');
+    expect(grayPct).not.toBeNull();
+    expect(grayPct![0]).toBeCloseTo(0.92, 4);
+
+    const tint = parseColor('rgba(255, 0, 0, 50%)');
+    expect(tint).not.toBeNull();
+    expect(tint![0]).toBeCloseTo(1, 4);
+    expect(tint![1]).toBeCloseTo(0.5, 4);
+    expect(tint![2]).toBeCloseTo(0.5, 4);
+
+    expect(parseColor('rgb(0, 0, 0)')).toEqual([0, 0, 0]);
+    expect(parseColor('rgba(0, 0, 0, 1)')).toEqual([0, 0, 0]);
+  });
+});
+
+describe('零拷贝 buildBlob 与 PNG Predictor 12 压缩', () => {
+  it('buildBlob() / finishBlob() 与 build() / finish() 逐字节一致', async () => {
+    const builder = new PdfBuilder();
+    const pages = builder.reserve();
+    const stream = builder.addStream(' /Custom 1', latin1('hello world '.repeat(20)), true);
+    const catalog = builder.add(`<< /Type /Catalog /Pages ${pages} 0 R /Extra ${stream} 0 R >>`);
+    builder.set(pages, '<< /Type /Pages /Kids [] /Count 0 >>');
+    const bytes = builder.build({ root: catalog });
+    const blob = builder.buildBlob({ root: catalog });
+    expect(blob.type).toBe('application/pdf');
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+
+    const doc = new PdfDocument({ cjk: 'zh-CN', title: '零拷贝' });
+    const f1 = doc.font('sans', false, false, false);
+    const cs = new ContentStream();
+    cs.text({ font: f1, size: 12, x: 20, y: 20, hex: encodeWinAnsi('Hello'), color: [0, 0, 0] });
+    doc.addPage({ width: 200, height: 100, content: cs.toString(), fonts: cs.fonts });
+    const docBlob = doc.finishBlob();
+    const docBytes = doc.finish();
+    expect(docBlob.type).toBe('application/pdf');
+    expect(new Uint8Array(await docBlob.arrayBuffer())).toEqual(docBytes);
+  });
+
+  it('无损 RGB 图像采用 PNG Up 滤波 (/Predictor 12) 可显著缩小体积且 pdf.js 逐像素还原', async () => {
+    installInContextPdfWorker();
+    const width = 160;
+    const height = 120;
+    const rgba = new Uint8Array(width * height * 4);
+    const rawRgb = new Uint8Array(width * height * 3);
+    // 模拟截图/图表：平滑纵向色带 + 锐利色块，最典型的高压缩收益场景
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const r = x < 40 ? 245 : (x * 3 + y * 2) & 0xff;
+        const g = y < 30 ? 248 : (x * 2 + y * 3) & 0xff;
+        const b = x >= 120 ? 32 : (x + y * 4) & 0xff;
+        const p4 = (y * width + x) * 4;
+        rgba[p4] = r;
+        rgba[p4 + 1] = g;
+        rgba[p4 + 2] = b;
+        rgba[p4 + 3] = 255;
+        const p3 = (y * width + x) * 3;
+        rawRgb[p3] = r;
+        rawRgb[p3 + 1] = g;
+        rawRgb[p3 + 2] = b;
+      }
+    }
+
+    const makePdf = (usePredictor: boolean): Uint8Array => {
+      const doc = new PdfDocument({ cjk: 'zh-CN' });
+      const name = doc.addImage(
+        'shot',
+        usePredictor
+          ? {
+              filter: 'flate',
+              colorSpace: 'rgb',
+              predictor: 12,
+              data: encodePngUpRgb(rgba, width, height),
+              width,
+              height,
+            }
+          : { filter: 'flate', colorSpace: 'rgb', data: rawRgb, width, height },
+      );
+      const cs = new ContentStream();
+      cs.image(name, 0, 0, width, height);
+      doc.addPage({ width, height, content: cs.toString(), images: cs.images });
+      return doc.finish();
+    };
+
+    const rawPdf = makePdf(false);
+    const predPdf = makePdf(true);
+    expect(text(predPdf)).toContain(
+      `/DecodeParms << /Predictor 12 /Colors 3 /BitsPerComponent 8 /Columns ${width} >>`,
+    );
+    expect(predPdf.byteLength).toBeLessThan(rawPdf.byteLength * 0.5);
+
+    const task = getDocument({ data: predPdf, useSystemFonts: true });
+    try {
+      const pdf = await task.promise;
+      const page = await pdf.getPage(1);
+      const ops = await page.getOperatorList();
+      const paintIdx = ops.fnArray.indexOf(OPS.paintImageXObject);
+      expect(paintIdx).toBeGreaterThanOrEqual(0);
+      const imgId = ops.argsArray[paintIdx][0] as string;
+      const decoded = await new Promise<{
+        width: number;
+        height: number;
+        kind: number;
+        data: Uint8ClampedArray;
+      }>((resolve) => page.objs.get(imgId, resolve));
+      expect(decoded.width).toBe(width);
+      expect(decoded.height).toBe(height);
+      const stride = decoded.data.length / (width * height);
+      expect(stride === 3 || stride === 4).toBe(true);
+      for (let i = 0; i < width * height; i++) {
+        expect(decoded.data[i * stride]).toBe(rawRgb[i * 3]);
+        expect(decoded.data[i * stride + 1]).toBe(rawRgb[i * 3 + 1]);
+        expect(decoded.data[i * stride + 2]).toBe(rawRgb[i * 3 + 2]);
+      }
+    } finally {
+      await task.destroy();
+    }
+  });
+});
+
+describe('Word 预处理过滤解压与标题防孤行样式', () => {
+  it('提取 styles.xml 中带 keepNext / heading / outlineLvl 及其继承样式，尊重显式关闭', () => {
+    const stylesXml = `
+      <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:style w:type="paragraph" w:styleId="Normal">
+          <w:name w:val="Normal"/>
+        </w:style>
+        <w:style w:type="paragraph" w:styleId="1">
+          <w:name w:val="heading 1"/>
+          <w:pPr><w:keepNext/><w:outlineLvl w:val="0"/></w:pPr>
+        </w:style>
+        <w:style w:type="paragraph" w:styleId="SubHeading">
+          <w:name w:val="Custom Sub"/>
+          <w:basedOn w:val="1"/>
+        </w:style>
+        <w:style w:type="paragraph" w:styleId="NoKeepChild">
+          <w:basedOn w:val="1"/>
+          <w:pPr><w:keepNext w:val="0"/></w:pPr>
+        </w:style>
+      </w:styles>`;
+    const styles = extractKeepNextStyles(stylesXml);
+    expect(styles).toContain('1');
+    expect(styles).toContain('SubHeading');
+    expect(styles).not.toContain('Normal');
+    expect(styles).not.toContain('NoKeepChild');
+  });
+
+  it('无页码域与无内联 keepNext 时按 filter 仅解 XML，跳过 word/media/* 且原样返回 Blob', async () => {
+    const bytes = zipSync({
+      'word/document.xml': strToU8(
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:body></w:document>',
+      ),
+      'word/styles.xml': strToU8(
+        '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:keepNext/></w:pPr></w:style></w:styles>',
+      ),
+      'word/media/huge.png': [new Uint8Array(64).fill(7), { level: 0 }],
+    });
+    // 把 word/media/huge.png 在中央目录和本地头里的压缩方式改成未知算法 99：
+    // 若未用 filter 跳过媒体文件，unzipSync 会立刻抛错；过滤解压则会完全忽略它
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const marker = 'word/media/huge.png';
+    const rawStr = text(bytes);
+    const localNameAt = rawStr.indexOf(marker);
+    const centralNameAt = rawStr.lastIndexOf(marker);
+    expect(localNameAt).toBeGreaterThan(30);
+    expect(centralNameAt).toBeGreaterThan(localNameAt);
+    view.setUint16(localNameAt - 22, 99, true);
+    view.setUint16(centralNameAt - 36, 99, true);
+
+    const file = new Blob([bytes as BlobPart], {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+    const preprocessed = await withPageFields(file);
+    expect(preprocessed.source).toBe(file);
+    expect(preprocessed.keepNextStyles).toEqual(['Heading1']);
+  });
+});
+
+describe('百页文档页码域水平偏移修正', () => {
+  const makeRun = (overrides: Partial<TextRun>): TextRun => ({
+    kind: 'text',
+    page: 0,
+    x: 0,
+    baseline: 780,
+    width: 6,
+    size: 11,
+    family: 'sans',
+    bold: false,
+    italic: false,
+    cjk: false,
+    color: [0, 0, 0],
+    text: '1',
+    letterSpacing: 0,
+    underline: false,
+    strike: false,
+    align: 'left',
+    ...overrides,
+  });
+
+  it('右对齐页脚在 ≥100 页时保持右缘贴齐且不压住左侧文字', () => {
+    const ops: TextRun[] = [
+      makeRun({ x: 400, width: 30, text: 'Page ', align: 'right' }),
+      makeRun({ x: 430, width: 6, text: '1', field: 'page', align: 'right' }),
+      makeRun({ x: 436, width: 16, text: ' of ', align: 'right' }),
+      makeRun({ x: 452, width: 6, text: '1', field: 'pages', align: 'right' }),
+    ];
+    const resolved = resolvePageFields(ops, 123, 240) as TextRun[];
+    expect(resolved.map((r) => r.text)).toEqual(['Page ', '123', ' of ', '240']);
+    // 末项右缘保持在原 458，不向右溢出
+    expect(resolved[3].x + resolved[3].width).toBeCloseTo(458, 3);
+    // 各相邻片段首尾紧贴、零重叠
+    for (let i = 1; i < resolved.length; i++) {
+      expect(resolved[i].x).toBeCloseTo(resolved[i - 1].x + resolved[i - 1].width, 3);
+    }
+  });
+
+  it('居中与左对齐页脚展开三位数页码后不压住右侧文字，且不影响远处其他文本', () => {
+    const centered: TextRun[] = [
+      makeRun({ x: 290, width: 8, text: '- ', align: 'center' }),
+      makeRun({ x: 298, width: 6, text: '1', field: 'page', align: 'center' }),
+      makeRun({ x: 304, width: 8, text: ' -', align: 'center' }),
+    ];
+    const cRes = resolvePageFields(centered, 123, 240) as TextRun[];
+    const origMid = (290 + 312) / 2;
+    const newMid = (cRes[0].x + (cRes[2].x + cRes[2].width)) / 2;
+    expect(newMid).toBeCloseTo(origMid, 3);
+    expect(cRes[1].x).toBeCloseTo(cRes[0].x + cRes[0].width, 3);
+    expect(cRes[2].x).toBeCloseTo(cRes[1].x + cRes[1].width, 3);
+
+    const mixed: TextRun[] = [
+      makeRun({ x: 50, width: 80, text: 'Doc Title', align: 'left' }),
+      makeRun({ x: 480, width: 6, text: '1', field: 'page', align: 'right' }),
+    ];
+    const mRes = resolvePageFields(mixed, 123, 240) as TextRun[];
+    expect(mRes[0].x).toBe(50);
+    expect(mRes[1].x + mRes[1].width).toBeCloseTo(486, 3);
   });
 });

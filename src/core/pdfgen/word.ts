@@ -102,6 +102,7 @@ function fieldKind(instruction: string): 'page' | 'pages' | null {
  * 渲染后靠书签认出它，写 PDF 时再逐页替换成真正的页码。
  */
 export function patchPageFields(xml: string, counter: { n: number }): string {
+  if (!/fldSimple|fldChar/.test(xml)) return xml;
   const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror') !== null) return xml;
@@ -177,30 +178,174 @@ export function patchPageFields(xml: string, counter: { n: number }): string {
   return changed ? new XMLSerializer().serializeToString(doc) : xml;
 }
 
-async function withPageFields(file: Blob): Promise<Blob> {
-  let entries: Record<string, Uint8Array>;
-  try {
-    entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
-  } catch {
-    return file;
+const FALSE_VAL = /^(?:0|false|off)$/i;
+
+/**
+ * 从 word/styles.xml 提取带有 keepNext 或标题语义（heading/title/subtitle/outlineLvl）的段落样式 ID（含 basedOn 继承）。
+ * docx-preview 会丢弃 keepNext 并把所有标题都渲染成 <p>，需要把这些样式补回 break-after: avoid 防止标题孤行落页底。
+ */
+export function extractKeepNextStyles(stylesXml: string): string[] {
+  interface StyleEntry {
+    readonly basedOn?: string;
+    readonly ownKeepNext?: boolean;
+    readonly isHeading: boolean;
   }
-  const counter = { n: 0 };
-  const patched: Zippable = {};
+  const styles = new Map<string, StyleEntry>();
+  const styleRe = /<w:style\b([^>]*)>([\s\S]*?)<\/w:style>/g;
+  let match: RegExpExecArray | null;
+  while ((match = styleRe.exec(stylesXml)) !== null) {
+    const attrs = match[1];
+    const body = match[2];
+    const type = /\bw:type\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
+    if (type !== undefined && type !== 'paragraph') continue;
+    const styleId = /\bw:styleId\s*=\s*["']([^"']+)["']/.exec(attrs)?.[1];
+    if (styleId === undefined || styleId === '') continue;
+    const name = /<w:name\b[^>]*\bw:val\s*=\s*["']([^"']+)["']/.exec(body)?.[1]?.trim() ?? '';
+    const basedOn = /<w:basedOn\b[^>]*\bw:val\s*=\s*["']([^"']+)["']/.exec(body)?.[1];
+    const pPr = /<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/.exec(body)?.[1] ?? '';
+    const keepMatch = /<w:keepNext\b([^>]*)\/?>/.exec(pPr);
+    let ownKeepNext: boolean | undefined;
+    if (keepMatch !== null) {
+      const val = /\bw:val\s*=\s*["']([^"']+)["']/.exec(keepMatch[1])?.[1];
+      ownKeepNext = val === undefined || !FALSE_VAL.test(val.trim());
+    }
+    const outlineVal = /<w:outlineLvl\b[^>]*\bw:val\s*=\s*["'](\d+)["']/.exec(pPr)?.[1];
+    const isHeading =
+      /^(?:heading\s*\d+|title|subtitle)$/i.test(name) ||
+      (outlineVal !== undefined && Number(outlineVal) <= 8);
+    styles.set(styleId, { basedOn, ownKeepNext, isHeading });
+  }
+
+  const memo = new Map<string, boolean>();
+  const resolves = (id: string, visiting = new Set<string>()): boolean => {
+    const cached = memo.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return false;
+    const entry = styles.get(id);
+    if (entry === undefined) return false;
+    visiting.add(id);
+    let result: boolean;
+    if (entry.ownKeepNext === false) result = false;
+    else if (entry.ownKeepNext === true || entry.isHeading) result = true;
+    else result = entry.basedOn !== undefined && resolves(entry.basedOn, visiting);
+    memo.set(id, result);
+    return result;
+  };
+
+  const out: string[] = [];
+  for (const id of styles.keys()) {
+    if (resolves(id)) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * 为直接写了 <w:pPr><w:keepNext/></w:pPr> 或 <w:outlineLvl/> 的段落插书签标记，
+ * 让渲染后能补回 break-after: avoid（样式级已覆盖的段落不必改写 XML）。
+ */
+export function patchKeepNextParagraphs(
+  xml: string,
+  counter: { n: number },
+  coveredStyles: ReadonlySet<string> = new Set(),
+): string {
+  if (!/keepNext|outlineLvl/.test(xml)) return xml;
+  const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.querySelector('parsererror') !== null) return xml;
   let changed = false;
-  for (const [name, data] of Object.entries(entries)) {
-    if (/^word\/(document|header\d*|footer\d*)\.xml$/.test(name)) {
-      const xml = strFromU8(data);
-      const next = patchPageFields(xml, counter);
-      if (next !== xml) {
-        changed = true;
-        patched[name] = [strToU8(next), { level: 6 }];
-        continue;
+  for (const paragraph of [...doc.getElementsByTagNameNS(ns, 'p')]) {
+    const pPr = [...paragraph.children].find(
+      (child) => child.namespaceURI === ns && child.localName === 'pPr',
+    );
+    if (pPr === undefined) continue;
+    let keep: boolean | undefined;
+    let outline = false;
+    let styleId: string | undefined;
+    for (const child of [...pPr.children]) {
+      if (child.namespaceURI !== ns) continue;
+      if (child.localName === 'keepNext') {
+        const val = child.getAttributeNS(ns, 'val');
+        keep = val === null || val === '' || !FALSE_VAL.test(val.trim());
+      } else if (child.localName === 'outlineLvl') {
+        const val = Number(child.getAttributeNS(ns, 'val'));
+        if (Number.isFinite(val) && val >= 0 && val <= 8) outline = true;
+      } else if (child.localName === 'pStyle') {
+        styleId = child.getAttributeNS(ns, 'val') ?? undefined;
       }
     }
-    patched[name] = [data, { level: 0 }];
+    const shouldKeep = keep === true || (keep !== false && outline);
+    if (!shouldKeep) continue;
+    if (styleId !== undefined && coveredStyles.has(styleId)) continue;
+    const id = 95000 + counter.n++;
+    const start = doc.createElementNS(ns, 'w:bookmarkStart');
+    start.setAttributeNS(ns, 'w:id', String(id));
+    start.setAttributeNS(ns, 'w:name', `lp-keep-next-${id}`);
+    const end = doc.createElementNS(ns, 'w:bookmarkEnd');
+    end.setAttributeNS(ns, 'w:id', String(id));
+    pPr.after(start, end);
+    changed = true;
   }
-  if (!changed) return file;
-  return new Blob([zipSync(patched) as BlobPart], { type: file.type });
+  return changed ? new XMLSerializer().serializeToString(doc) : xml;
+}
+
+const WORD_XML_FILTER = /^word\/(document|styles|header\d*|footer\d*)\.xml$/;
+const FIELD_XML = /^word\/(document|header\d*|footer\d*)\.xml$/;
+
+/** 与 docx-preview 内部一致的类名转义规则 */
+function docxStyleClass(styleId: string): string {
+  return `docx_${styleId.replace(/[ .]+/g, '-').replace(/[&]+/g, 'and').toLowerCase()}`;
+}
+
+export interface PreprocessedDocx {
+  readonly source: Blob;
+  readonly keepNextStyles: readonly string[];
+}
+
+/**
+ * 预处理 .docx：先用 filter 只解压正文、样式和页眉页脚 XML，检查页码域与标题/keepNext。
+ * 含大量嵌入图片但无需改写 XML 的文档直接返回原 Blob，免去全包解压与重打。
+ */
+export async function withPageFields(file: Blob): Promise<PreprocessedDocx> {
+  const raw = new Uint8Array(await file.arrayBuffer());
+  let xmlEntries: Record<string, Uint8Array>;
+  try {
+    xmlEntries = unzipSync(raw, { filter: (entry) => WORD_XML_FILTER.test(entry.name) });
+  } catch {
+    return { source: file, keepNextStyles: [] };
+  }
+  const keepNextStyles =
+    xmlEntries['word/styles.xml'] !== undefined
+      ? extractKeepNextStyles(strFromU8(xmlEntries['word/styles.xml']))
+      : [];
+  const styleSet = new Set(keepNextStyles);
+  const counter = { n: 0 };
+  const modified = new Map<string, Uint8Array>();
+  for (const [name, data] of Object.entries(xmlEntries)) {
+    if (!FIELD_XML.test(name)) continue;
+    const xml = strFromU8(data);
+    let next = patchPageFields(xml, counter);
+    if (name === 'word/document.xml') {
+      next = patchKeepNextParagraphs(next, counter, styleSet);
+    }
+    if (next !== xml) modified.set(name, strToU8(next));
+  }
+  if (modified.size === 0) return { source: file, keepNextStyles };
+
+  // 仅当 XML 确实发生替换时才展开全包重组临时 zip（随即便由 docx-preview 解压，仅存储不压缩）
+  let allEntries: Record<string, Uint8Array>;
+  try {
+    allEntries = unzipSync(raw);
+  } catch {
+    return { source: file, keepNextStyles };
+  }
+  const patched: Zippable = {};
+  for (const [name, data] of Object.entries(allEntries)) {
+    patched[name] = [modified.get(name) ?? data, { level: 0 }];
+  }
+  return {
+    source: new Blob([zipSync(patched) as BlobPart], { type: file.type }),
+    keepNextStyles,
+  };
 }
 
 /** 书签 span 本身是空的，把紧跟着的那个 run 标成页码域，抽取时按页替换 */
@@ -215,12 +360,36 @@ function markPageFields(container: HTMLElement): void {
   }
 }
 
+/** 还原段落级 <w:keepNext/> 与样式级标题的 break-after: avoid，防止标题孤行落页底 */
+function applyKeepNext(
+  doc: Document,
+  container: HTMLElement,
+  keepNextStyles: readonly string[],
+): void {
+  for (const anchor of container.querySelectorAll<HTMLElement>('span[id^="lp-keep-next-"]')) {
+    const paragraph = anchor.closest('p');
+    if (paragraph !== null) paragraph.style.breakAfter = 'avoid';
+    anchor.remove();
+  }
+  const escapeSelector = (cls: string): string =>
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(cls)
+      : cls.replace(/([\s!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~])/g, '\\$1');
+  const selectors = [
+    'p[class*="docx_heading"]',
+    ...keepNextStyles.map((id) => `p.${escapeSelector(docxStyleClass(id))}`),
+  ];
+  const rule = doc.createElement('style');
+  rule.textContent = `${selectors.join(',')}{break-after:avoid;page-break-after:avoid}`;
+  doc.head.append(rule);
+}
+
 export async function prepareDocx(
   doc: Document,
   file: Blob,
   signal?: AbortSignal,
 ): Promise<Section[]> {
-  const source = await withPageFields(file);
+  const { source, keepNextStyles } = await withPageFields(file);
   signal?.throwIfAborted();
   const container = doc.createElement('div');
   doc.body.append(container);
@@ -265,6 +434,7 @@ export async function prepareDocx(
 
   // 样式表要留在文档里；正文会被搬走，节容器随后清掉
   for (const style of container.querySelectorAll('style')) doc.head.append(style);
+  applyKeepNext(doc, container, keepNextStyles);
   applyNumbering(doc, container);
   markPageFields(container);
 
@@ -275,6 +445,9 @@ export async function prepareDocx(
     const footer = sectionEl.querySelector<HTMLElement>(':scope > footer');
     const body = doc.createElement('div');
     body.className = sectionEl.className;
+    if (sectionEl.style.fontFamily) body.style.fontFamily = sectionEl.style.fontFamily;
+    // 已在上方 canonicalize(container) 里统一过字体和分栏断点，通知 html-to-pdf 免重复遍历全 DOM
+    body.dataset.lpCanonicalized = '1';
     for (const child of [...sectionEl.children]) {
       if (child !== header && child !== footer) body.append(child);
     }
@@ -282,6 +455,8 @@ export async function prepareDocx(
       if (el === null) return null;
       const box = doc.createElement('div');
       box.className = sectionEl.className;
+      if (sectionEl.style.fontFamily) box.style.fontFamily = sectionEl.style.fontFamily;
+      box.dataset.lpCanonicalized = '1';
       box.append(el);
       return box;
     };

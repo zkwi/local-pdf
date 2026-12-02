@@ -56,8 +56,12 @@ export function pdfDate(date: Date): string {
   return `(D:${date.getUTCFullYear()}${p(date.getUTCMonth() + 1)}${p(date.getUTCDate())}${p(date.getUTCHours())}${p(date.getUTCMinutes())}${p(date.getUTCSeconds())}Z)`;
 }
 
+const HEADER = latin1('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n');
+const ENDSTREAM = latin1('\nendstream');
+const ENDOBJ = latin1('\nendobj\n');
+
 export class PdfBuilder {
-  readonly #objects: (Uint8Array | null)[] = [];
+  readonly #objects: (readonly Uint8Array[] | null)[] = [];
 
   /** 先占一个编号，稍后再填内容（页面树需要先知道自己的编号） */
   reserve(): number {
@@ -65,11 +69,12 @@ export class PdfBuilder {
     return this.#objects.length;
   }
 
-  set(id: number, body: string | Uint8Array): void {
-    this.#objects[id - 1] = typeof body === 'string' ? latin1(body) : body;
+  set(id: number, body: string | Uint8Array | readonly Uint8Array[]): void {
+    this.#objects[id - 1] =
+      typeof body === 'string' ? [latin1(body)] : body instanceof Uint8Array ? [body] : body;
   }
 
-  add(body: string | Uint8Array): number {
+  add(body: string | Uint8Array | readonly Uint8Array[]): number {
     const id = this.reserve();
     this.set(id, body);
     return id;
@@ -84,21 +89,25 @@ export class PdfBuilder {
     const payload = compress ? zlibSync(data, { level: 6 }) : data;
     const filter = compress ? ' /Filter /FlateDecode' : '';
     const head = latin1(`<<${dict}${filter} /Length ${payload.length} >>\nstream\n`);
-    return this.add(concatBytes([head, payload, latin1('\nendstream')]));
+    return this.add([head, payload, ENDSTREAM]);
   }
 
-  build(trailer: { readonly root: number; readonly info?: number }): Uint8Array {
-    const header = latin1('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n');
-    const parts: Uint8Array[] = [header];
-    let offset = header.length;
+  #assemble(trailer: { readonly root: number; readonly info?: number }): Uint8Array[] {
+    const parts: Uint8Array[] = [HEADER];
+    let offset = HEADER.length;
     const offsets: number[] = [];
-    this.#objects.forEach((body, i) => {
-      if (body === null) throw new Error(`pdf object ${i + 1} was reserved but never set`);
+    this.#objects.forEach((chunks, i) => {
+      if (chunks === null) throw new Error(`pdf object ${i + 1} was reserved but never set`);
       offsets.push(offset);
       const head = latin1(`${i + 1} 0 obj\n`);
-      const tail = latin1('\nendobj\n');
-      parts.push(head, body, tail);
-      offset += head.length + body.length + tail.length;
+      parts.push(head);
+      offset += head.length;
+      for (const chunk of chunks) {
+        parts.push(chunk);
+        offset += chunk.length;
+      }
+      parts.push(ENDOBJ);
+      offset += ENDOBJ.length;
     });
     const size = this.#objects.length + 1;
     let xref = `xref\n0 ${size}\n0000000000 65535 f \n`;
@@ -106,6 +115,15 @@ export class PdfBuilder {
     const info = trailer.info === undefined ? '' : ` /Info ${trailer.info} 0 R`;
     xref += `trailer\n<< /Size ${size} /Root ${trailer.root} 0 R${info} >>\nstartxref\n${offset}\n%%EOF\n`;
     parts.push(latin1(xref));
-    return concatBytes(parts);
+    return parts;
+  }
+
+  build(trailer: { readonly root: number; readonly info?: number }): Uint8Array {
+    return concatBytes(this.#assemble(trailer));
+  }
+
+  /** 零拷贝构造 PDF Blob：直接拼 BlobPart，不在 JS 堆里再复制一份整文件字节数组 */
+  buildBlob(trailer: { readonly root: number; readonly info?: number }): Blob {
+    return new Blob(this.#assemble(trailer) as BlobPart[], { type: 'application/pdf' });
   }
 }

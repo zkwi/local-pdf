@@ -47,6 +47,44 @@ async function toJpeg(
 }
 
 /**
+ * 把 RGBA 像素直接编码成 PNG Up 滤波后的 RGB 流（每行前带滤波类型 2，供 PDF /Predictor 12 使用）。
+ * 相比裸 RGB 流，截图和图表类图片的 Flate 体积通常可缩小 2～4 倍，且解码完全无损。
+ */
+export function encodePngUpRgb(
+  rgba: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+): Uint8Array {
+  const rowRgb = width * 3;
+  const rowRgba = width * 4;
+  const out = new Uint8Array(height * (rowRgb + 1));
+  for (let y = 0; y < height; y++) {
+    const outRow = y * (rowRgb + 1);
+    out[outRow] = 2;
+    const srcRow = y * rowRgba;
+    if (y === 0) {
+      for (let s = srcRow, d = outRow + 1, end = srcRow + rowRgba; s < end; s += 4, d += 3) {
+        out[d] = rgba[s];
+        out[d + 1] = rgba[s + 1];
+        out[d + 2] = rgba[s + 2];
+      }
+    } else {
+      const prevRow = srcRow - rowRgba;
+      for (
+        let s = srcRow, p = prevRow, d = outRow + 1, end = srcRow + rowRgba;
+        s < end;
+        s += 4, p += 4, d += 3
+      ) {
+        out[d] = (rgba[s] - rgba[p]) & 0xff;
+        out[d + 1] = (rgba[s + 1] - rgba[p + 1]) & 0xff;
+        out[d + 2] = (rgba[s + 2] - rgba[p + 2]) & 0xff;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * 把可绘制对象编码成 PDF 图像。透明部分铺白，PDF 里不带蒙版。
  */
 export async function encodeDrawable(
@@ -62,7 +100,7 @@ export async function encodeDrawable(
   const height = Math.max(1, Math.round(sourceHeight * shrink));
 
   const canvas = makeCanvas(width, height);
-  const ctx = canvas.getContext('2d', { willReadFrequently: quality === 'auto' }) as
+  const ctx = canvas.getContext('2d', { willReadFrequently: quality !== 'compact' }) as
     OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
   if (ctx === null) throw new Error('canvas 2d context unavailable');
   ctx.fillStyle = '#ffffff';
@@ -71,11 +109,12 @@ export async function encodeDrawable(
 
   const pixels = width * height;
   let useJpeg = quality === 'compact';
+  let rgba: Uint8ClampedArray | null = null;
   if (quality === 'auto') {
     if (pixels > MAX_LOSSLESS_PIXELS) useJpeg = true;
     else if (pixels > 60_000) {
-      const data = ctx.getImageData(0, 0, width, height).data;
-      useJpeg = looksPhotographic(data, width, height);
+      rgba = ctx.getImageData(0, 0, width, height).data;
+      useJpeg = looksPhotographic(rgba, width, height);
     }
   }
 
@@ -87,14 +126,15 @@ export async function encodeDrawable(
     );
     result = { filter: 'dct', colorSpace: 'rgb', data, width, height };
   } else {
-    const rgba = ctx.getImageData(0, 0, width, height).data;
-    const rgb = new Uint8Array(pixels * 3);
-    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
-      rgb[j] = rgba[i];
-      rgb[j + 1] = rgba[i + 1];
-      rgb[j + 2] = rgba[i + 2];
-    }
-    result = { filter: 'flate', colorSpace: 'rgb', data: rgb, width, height };
+    rgba ??= ctx.getImageData(0, 0, width, height).data;
+    result = {
+      filter: 'flate',
+      colorSpace: 'rgb',
+      predictor: 12,
+      data: encodePngUpRgb(rgba, width, height),
+      width,
+      height,
+    };
   }
   canvas.width = 0;
   canvas.height = 0;
