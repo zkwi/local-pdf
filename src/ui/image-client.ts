@@ -30,8 +30,17 @@ export class ImageJobError extends Error {
   }
 }
 
+/** 浏览器不支持把 ImageBitmap 零拷贝转移进 Worker 时抛出，调用方据此平滑退回 Blob 路径 */
+export class BitmapTransferError extends Error {
+  constructor(detail: string) {
+    super(detail);
+    this.name = 'BitmapTransferError';
+  }
+}
+
 export interface ImageJobInput {
-  readonly file: Blob;
+  readonly file?: Blob;
+  readonly bitmap?: ImageBitmap;
   readonly options: ImageJobOptions;
   readonly maxPixels: number;
   readonly rasterized?: ProcessInput['rasterized'];
@@ -56,8 +65,26 @@ const slots: Slot[] = [];
 const waiting: Pending[] = [];
 let seq = 0;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let bitmapTransferSupported = true;
+
+export const supportsBitmapTransfer = (): boolean => bitmapTransferSupported;
 
 const abortError = (): Error => new DOMException('cancelled', 'AbortError');
+
+function closeBitmap(bitmap: ImageBitmap | undefined): void {
+  if (bitmap === undefined) return;
+  try {
+    bitmap.close();
+  } catch {
+    /* 已移交或已关闭时忽略 */
+  }
+}
+
+function isBitmapTransferError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('name' in error)) return false;
+  const name = (error as { name?: unknown }).name;
+  return name === 'DataCloneError' || name === 'TypeError';
+}
 
 function estimatePixels(pixels: number | undefined, maxPixels: number): number {
   if (pixels !== undefined) return Math.min(maxPixels, pixels);
@@ -143,8 +170,35 @@ function pump(): void {
     }
     waiting.shift();
     slot.active = next;
-    slot.worker ??= spawn(slot);
-    slot.worker.postMessage(next.request);
+    let worker: Worker;
+    try {
+      worker = slot.worker ??= spawn(slot);
+    } catch (error) {
+      slot.active = null;
+      closeBitmap(next.request.bitmap);
+      settle(next, {
+        error: new ImageJobError('unknown', error instanceof Error ? error.message : String(error)),
+      });
+      continue;
+    }
+    try {
+      if (next.request.bitmap !== undefined) {
+        worker.postMessage(next.request, [next.request.bitmap]);
+      } else {
+        worker.postMessage(next.request);
+      }
+    } catch (error) {
+      slot.active = null;
+      closeBitmap(next.request.bitmap);
+      const detail = error instanceof Error ? error.message : String(error);
+      if (next.request.bitmap !== undefined && isBitmapTransferError(error)) {
+        bitmapTransferSupported = false;
+        settle(next, { error: new BitmapTransferError(detail) });
+      } else {
+        settle(next, { error: new ImageJobError('unknown', detail) });
+      }
+      continue;
+    }
   }
 }
 
@@ -152,12 +206,16 @@ export function processInWorker(
   { pixels, ...input }: ImageJobInput,
   signal?: AbortSignal,
 ): Promise<ProcessResult> {
-  if (signal?.aborted) return Promise.reject(abortError());
+  if (signal?.aborted) {
+    closeBitmap(input.bitmap);
+    return Promise.reject(abortError());
+  }
   return new Promise<ProcessResult>((resolve, reject) => {
     const onAbort = (): void => {
       const index = waiting.indexOf(job);
       if (index >= 0) {
         waiting.splice(index, 1);
+        closeBitmap(job.request.bitmap);
         settle(job, { error: abortError() });
         pump();
         return;

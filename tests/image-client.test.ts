@@ -1,20 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ImageJobOptions } from '../src/core/image/plan.ts';
 
-/** 假 Worker：记下收到的任务，测试里手动让它做完或崩掉 */
+/** 假 Worker：记下收到的任务与 transferList，测试里手动让它做完、崩掉或模拟 postMessage 报错 */
 class FakeWorker {
   static all: FakeWorker[] = [];
+  static onPost: ((message: { id: number }, transfer?: Transferable[]) => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror: ((event: { message: string; preventDefault: () => void }) => void) | null = null;
-  readonly posted: { id: number }[] = [];
+  readonly posted: { id: number; bitmap?: ImageBitmap; file?: Blob }[] = [];
+  readonly transfers: (Transferable[] | undefined)[] = [];
   terminated = false;
 
   constructor() {
     FakeWorker.all.push(this);
   }
 
-  postMessage(message: { id: number }): void {
+  postMessage(
+    message: { id: number; bitmap?: ImageBitmap; file?: Blob },
+    transfer?: Transferable[],
+  ): void {
+    FakeWorker.onPost?.(message, transfer);
     this.posted.push(message);
+    this.transfers.push(transfer);
   }
 
   terminate(): void {
@@ -31,6 +38,11 @@ class FakeWorker {
   }
 }
 
+const makeBitmap = (width = 200, height = 100): ImageBitmap & { close: ReturnType<typeof vi.fn> } =>
+  ({ width, height, close: vi.fn() }) as unknown as ImageBitmap & {
+    close: ReturnType<typeof vi.fn>;
+  };
+
 /** 已经交给某个 Worker 的任务 id，按开始的先后 */
 const started = (): number[] =>
   FakeWorker.all.flatMap((w) => w.posted.map((m) => m.id)).sort((a, b) => a - b);
@@ -44,6 +56,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
   FakeWorker.all = [];
+  FakeWorker.onPost = null;
   vi.stubGlobal('Worker', FakeWorker);
   // Worker 池是模块级的，每个用例重新载入一份
   vi.resetModules();
@@ -168,5 +181,129 @@ describe('图片 Worker 池', () => {
     expect(FakeWorker.all[1].terminated).toBe(false);
     FakeWorker.all[1].finish();
     await expect(third).resolves.toEqual({ id: 3 });
+  });
+
+  it('ImageBitmap 通过 transferList 零拷贝移交，普通 Blob 任务不带 transferList', async () => {
+    const { processInWorker } = await import('../src/ui/image-client.ts');
+    const bitmap = makeBitmap(320, 180);
+    const svgJob = processInWorker({
+      bitmap,
+      options: {} as ImageJobOptions,
+      maxPixels: 50,
+      pixels: 10,
+      rasterized: { format: 'svg', sized: true },
+    });
+    const blobJob = processInWorker(job(10));
+
+    expect(FakeWorker.all[0].posted[0]?.bitmap).toBe(bitmap);
+    expect(FakeWorker.all[0].posted[0]?.file).toBeUndefined();
+    expect(FakeWorker.all[0].transfers[0]).toEqual([bitmap]);
+    expect(FakeWorker.all[1].transfers[0]).toBeUndefined();
+
+    FakeWorker.all[0].finish();
+    FakeWorker.all[1].finish();
+    await expect(svgJob).resolves.toEqual({ id: 1 });
+    await expect(blobJob).resolves.toEqual({ id: 2 });
+    // 成功 transfer 后所有权归 Worker，主线程不重复 close
+    expect(bitmap.close).not.toHaveBeenCalled();
+  });
+
+  it('已中止或排队中被取消时立即 close ImageBitmap；已发出取消则仅 terminate Worker', async () => {
+    const { processInWorker } = await import('../src/ui/image-client.ts');
+
+    const already = new AbortController();
+    already.abort();
+    const preAbortedBitmap = makeBitmap();
+    await expect(
+      processInWorker(
+        { bitmap: preAbortedBitmap, options: {} as ImageJobOptions, maxPixels: 50, pixels: 10 },
+        already.signal,
+      ),
+    ).rejects.toThrow('cancelled');
+    expect(preAbortedBitmap.close).toHaveBeenCalledTimes(1);
+    expect(FakeWorker.all).toHaveLength(0);
+
+    const activeAbort = new AbortController();
+    const queuedAbort = new AbortController();
+    const activeBitmap = makeBitmap();
+    const queuedBitmap = makeBitmap();
+    const first = processInWorker(
+      { bitmap: activeBitmap, options: {} as ImageJobOptions, maxPixels: 50, pixels: 40 },
+      activeAbort.signal,
+    );
+    const second = processInWorker(
+      { bitmap: queuedBitmap, options: {} as ImageJobOptions, maxPixels: 50, pixels: 40 },
+      queuedAbort.signal,
+    );
+
+    queuedAbort.abort();
+    await expect(second).rejects.toThrow('cancelled');
+    expect(queuedBitmap.close).toHaveBeenCalledTimes(1);
+    expect(FakeWorker.all).toHaveLength(1);
+
+    activeAbort.abort();
+    await expect(first).rejects.toThrow('cancelled');
+    expect(FakeWorker.all[0].terminated).toBe(true);
+    expect(activeBitmap.close).not.toHaveBeenCalled();
+  });
+
+  it('postMessage 不支持 ImageBitmap transfer（DataCloneError）时关闭位图、标记降级并继续调度后续任务', async () => {
+    const { BitmapTransferError, processInWorker, supportsBitmapTransfer } =
+      await import('../src/ui/image-client.ts');
+    expect(supportsBitmapTransfer()).toBe(true);
+
+    FakeWorker.onPost = (_message, transfer) => {
+      if (transfer !== undefined && transfer.length > 0) {
+        throw new DOMException('ImageBitmap cannot be transferred', 'DataCloneError');
+      }
+    };
+
+    const bitmap = makeBitmap();
+    const failed = processInWorker({
+      bitmap,
+      options: {} as ImageJobOptions,
+      maxPixels: 50,
+      pixels: 40,
+      rasterized: { format: 'svg', sized: true },
+    });
+    const next = processInWorker(job(40));
+
+    await expect(failed).rejects.toBeInstanceOf(BitmapTransferError);
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(supportsBitmapTransfer()).toBe(false);
+
+    // 后续普通 Blob 任务正常派发，不卡死队列
+    expect(started()).toEqual([2]);
+    FakeWorker.all[0].finish();
+    await expect(next).resolves.toEqual({ id: 2 });
+  });
+
+  it('postMessage 抛出其他异常时同样关闭位图并返回 ImageJobError(unknown)', async () => {
+    const { ImageJobError, processInWorker, supportsBitmapTransfer } =
+      await import('../src/ui/image-client.ts');
+    let firstCall = true;
+    FakeWorker.onPost = () => {
+      if (firstCall) {
+        firstCall = false;
+        throw new Error('post failed');
+      }
+    };
+
+    const bitmap = makeBitmap();
+    const failed = processInWorker({
+      bitmap,
+      options: {} as ImageJobOptions,
+      maxPixels: 50,
+      pixels: 40,
+    });
+    const next = processInWorker(job(40));
+
+    const err = await failed.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ImageJobError);
+    expect((err as InstanceType<typeof ImageJobError>).code).toBe('unknown');
+    expect(bitmap.close).toHaveBeenCalledTimes(1);
+    expect(supportsBitmapTransfer()).toBe(true);
+    FakeWorker.all[0].finish();
+    await expect(next).resolves.toEqual({ id: 2 });
   });
 });

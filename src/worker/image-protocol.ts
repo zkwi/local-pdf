@@ -9,7 +9,8 @@ export type ImageFailure = ImageErrorCode | 'memory' | 'crashed' | 'unknown';
 export interface ImageWorkerRequest {
   readonly type: 'process';
   readonly id: number;
-  readonly file: Blob;
+  readonly file?: Blob;
+  readonly bitmap?: ImageBitmap;
   readonly options: ImageJobOptions;
   readonly maxPixels: number;
   readonly rasterized?: ProcessInput['rasterized'];

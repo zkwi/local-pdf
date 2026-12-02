@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { processImage } from '../src/core/image/compress.ts';
+import { ImageError, processImage } from '../src/core/image/compress.ts';
+import { canvasToTransferSource } from '../src/core/image/dom-decode.ts';
 import { setJpegDpi } from '../src/core/image/jpeg.ts';
+import { PdfDocument } from '../src/core/pdfgen/document.ts';
+import { imagesToPdf } from '../src/core/pdfgen/images-to-pdf.ts';
 import {
   chooseFormat,
   directoryOf,
@@ -532,5 +536,262 @@ describe('原样保留极速短路', () => {
       }),
     ).rejects.toThrow('decode-triggered');
     expect(decodeSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ImageBitmap 零拷贝移交与回退', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** 最小 OffscreenCanvas 替身：支持像素读写、铺底色与可选的 convertToBlob 行为 */
+  function installMockCanvas(opts?: { readonly blobType?: string }) {
+    class MockOffscreenCanvas {
+      width: number;
+      height: number;
+      readonly pixels: Uint8ClampedArray;
+      fillCount = 0;
+
+      constructor(width: number, height: number) {
+        this.width = width;
+        this.height = height;
+        this.pixels = new Uint8ClampedArray(Math.max(1, width * height) * 4);
+      }
+
+      getContext() {
+        const self = this;
+        return {
+          imageSmoothingQuality: 'high',
+          globalCompositeOperation: 'source-over',
+          fillStyle: '#000000',
+          drawImage(source: { alpha?: number }) {
+            const alpha = source.alpha ?? 255;
+            for (let i = 0; i < self.pixels.length; i += 4) {
+              self.pixels[i] = 40;
+              self.pixels[i + 1] = 120;
+              self.pixels[i + 2] = 200;
+              self.pixels[i + 3] = alpha;
+            }
+          },
+          getImageData() {
+            return { data: self.pixels };
+          },
+          save() {},
+          restore() {},
+          fillRect() {
+            if (this.globalCompositeOperation === 'destination-over') {
+              self.fillCount++;
+              for (let i = 3; i < self.pixels.length; i += 4) self.pixels[i] = 255;
+            }
+          },
+        };
+      }
+
+      async convertToBlob(options?: { type?: string }): Promise<Blob> {
+        return new Blob([new Uint8Array([1, 2, 3])], {
+          type: opts?.blobType ?? options?.type ?? 'image/png',
+        });
+      }
+    }
+    vi.stubGlobal('OffscreenCanvas', MockOffscreenCanvas);
+  }
+
+  const fakeBitmap = (width: number, height: number, alpha = 255) =>
+    ({
+      width,
+      height,
+      alpha,
+      close: vi.fn(),
+    }) as unknown as ImageBitmap & { close: ReturnType<typeof vi.fn> };
+
+  it('canvasToTransferSource 优先 transferToImageBitmap 并释放原画布', async () => {
+    vi.stubGlobal('ImageBitmap', class {});
+    const bitmap = fakeBitmap(120, 80);
+    const convertToBlob = vi.fn(() => Promise.resolve(new Blob([], { type: 'image/png' })));
+    const canvas = {
+      width: 120,
+      height: 80,
+      transferToImageBitmap: vi.fn(() => bitmap),
+      convertToBlob,
+    } as unknown as OffscreenCanvas;
+
+    const source = await canvasToTransferSource(canvas, true);
+    expect(source.bitmap).toBe(bitmap);
+    expect(source.file).toBeUndefined();
+    expect([source.width, source.height]).toEqual([120, 80]);
+    expect(convertToBlob).not.toHaveBeenCalled();
+    expect([canvas.width, canvas.height]).toEqual([0, 0]);
+  });
+
+  it('无 transferToImageBitmap 时回退 createImageBitmap，等待期间取消时立即 close 位图', async () => {
+    vi.stubGlobal('ImageBitmap', class {});
+    const created = fakeBitmap(64, 64);
+    const abort = new AbortController();
+    vi.stubGlobal(
+      'createImageBitmap',
+      vi.fn(async () => {
+        abort.abort();
+        return created;
+      }),
+    );
+    const canvas = {
+      width: 64,
+      height: 64,
+      convertToBlob: vi.fn(() => Promise.resolve(new Blob([], { type: 'image/png' }))),
+    } as unknown as OffscreenCanvas;
+
+    await expect(canvasToTransferSource(canvas, true, abort.signal)).rejects.toThrow();
+    expect(created.close).toHaveBeenCalledTimes(1);
+    expect([canvas.width, canvas.height]).toEqual([0, 0]);
+  });
+
+  it('不支持 ImageBitmap 或关闭 preferBitmap 时平滑回退 PNG Blob 并释放原画布', async () => {
+    vi.stubGlobal('ImageBitmap', undefined);
+    const png = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
+    const canvas = {
+      width: 32,
+      height: 16,
+      transferToImageBitmap: vi.fn(),
+      convertToBlob: vi.fn(() => Promise.resolve(png)),
+    } as unknown as OffscreenCanvas;
+
+    const noSupport = await canvasToTransferSource(canvas, true);
+    expect(noSupport.bitmap).toBeUndefined();
+    expect(noSupport.file).toBe(png);
+    expect([noSupport.width, noSupport.height]).toEqual([32, 16]);
+    expect([canvas.width, canvas.height]).toEqual([0, 0]);
+
+    vi.stubGlobal('ImageBitmap', class {});
+    const canvas2 = {
+      width: 40,
+      height: 20,
+      transferToImageBitmap: vi.fn(() => {
+        throw new Error('transfer unsupported');
+      }),
+      convertToBlob: vi.fn(() => Promise.resolve(png)),
+    } as unknown as OffscreenCanvas;
+    const fallback = await canvasToTransferSource(canvas2, true);
+    expect(fallback.file).toBe(png);
+    expect([canvas2.width, canvas2.height]).toEqual([0, 0]);
+  });
+
+  it('processImage 直接消费 ImageBitmap（跳过 createImageBitmap），支持 SVG sized 与兜底缩放并自动 close', async () => {
+    installMockCanvas();
+    const decodeSpy = vi.fn(() => Promise.reject(new Error('should not decode')));
+    vi.stubGlobal('createImageBitmap', decodeSpy);
+
+    // SVG 光栅化（sized=true）：保持已光栅化尺寸，不二次缩放
+    const svgBmp = fakeBitmap(12, 6, 0);
+    const svgRes = await processImage({
+      bitmap: svgBmp,
+      options: { ...base, output: 'png', resize: 'long', size: 4, background: 'fill' },
+      maxPixels: 50_000_000,
+      rasterized: { format: 'svg', sized: true },
+    });
+    expect(decodeSpy).not.toHaveBeenCalled();
+    expect(svgRes.sourceFormat).toBe('svg');
+    expect([svgRes.width, svgRes.height]).toEqual([12, 6]);
+    expect(svgRes.format).toBe('png');
+    expect(svgRes.kept).toBe(false);
+    expect(svgRes.notes.some((n) => n.code === 'alpha-filled')).toBe(true);
+    const svgBytes = new Uint8Array(await svgRes.blob.arrayBuffer());
+    expect([...svgBytes.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(svgBmp.close).toHaveBeenCalledTimes(1);
+
+    // <img> 兜底解码（sized=false）：按 options 缩放并释放位图
+    const heicBmp = fakeBitmap(16, 8, 255);
+    const heicRes = await processImage({
+      bitmap: heicBmp,
+      options: { ...base, output: 'png', resize: 'width', size: 8 },
+      maxPixels: 50_000_000,
+      rasterized: { format: 'heic', sized: false },
+    });
+    expect(heicRes.sourceFormat).toBe('heic');
+    expect([heicRes.width, heicRes.height]).toEqual([8, 4]);
+    expect([heicRes.sourceWidth, heicRes.sourceHeight]).toEqual([16, 8]);
+    expect(heicBmp.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('processImage 在取消、空位图与编码失败时都在 finally 中 close ImageBitmap', async () => {
+    installMockCanvas({ blobType: 'image/png' });
+
+    const aborted = new AbortController();
+    aborted.abort();
+    const abortedBmp = fakeBitmap(8, 8);
+    await expect(
+      processImage({ bitmap: abortedBmp, options: base, maxPixels: 50_000_000 }, aborted.signal),
+    ).rejects.toThrow();
+    expect(abortedBmp.close).toHaveBeenCalledTimes(1);
+
+    const emptyBmp = fakeBitmap(0, 0);
+    const emptyErr = await processImage({
+      bitmap: emptyBmp,
+      options: base,
+      maxPixels: 50_000_000,
+    }).catch((e: unknown) => e);
+    expect(emptyErr).toBeInstanceOf(ImageError);
+    expect((emptyErr as ImageError).code).toBe('decode');
+    expect(emptyBmp.close).toHaveBeenCalledTimes(1);
+
+    // 请求 JPEG 但 mock convertToBlob 返回 image/png → UnsupportedEncodingError → ImageError('encode')
+    const failEncodeBmp = fakeBitmap(8, 8);
+    const encodeErr = await processImage({
+      bitmap: failEncodeBmp,
+      options: { ...base, output: 'jpeg' },
+      maxPixels: 50_000_000,
+    }).catch((e: unknown) => e);
+    expect(encodeErr).toBeInstanceOf(ImageError);
+    expect((encodeErr as ImageError).code).toBe('encode');
+    expect(failEncodeBmp.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Word / Markdown / 图片转 PDF 零拷贝 result.blob 链路', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const sampleJpeg = bytes(
+    [0xff, 0xd8, 0xff, 0xe0, 0, 16],
+    'JFIF',
+    [0, 1, 1, 0, 0, 1, 0, 1, 0, 0],
+    [0xff, 0xc0, 0, 11, 8, 600 >> 8, 600 & 255, 800 >> 8, 800 & 255, 3, 1, 17, 0],
+    [0xff, 0xd9],
+  );
+
+  it('imagesToPdf 直接产出零拷贝 PDF Blob，不读取 bytes 时不触发 PdfDocument.finish 字节拼接', async () => {
+    const finishSpy = vi.spyOn(PdfDocument.prototype, 'finish');
+    const file = new File([sampleJpeg as BlobPart], 'photo.jpg', { type: 'image/jpeg' });
+    const out = await imagesToPdf([{ file, rotation: 0 }], {
+      pageSize: 'fit',
+      orientation: 'auto',
+      margin: 'none',
+      quality: 'auto',
+    });
+    expect(out.pages).toBe(1);
+    expect(out.blob.type).toBe('application/pdf');
+    expect(out.blob.size).toBeGreaterThan(0);
+    expect(finishSpy).not.toHaveBeenCalled();
+
+    // 显式读取惰性 bytes 时仍保持 100% 向后兼容且与 blob 内容完全一致
+    const lazyBytes = out.bytes;
+    expect(finishSpy).toHaveBeenCalledTimes(1);
+    expect(new Uint8Array(await out.blob.arrayBuffer())).toEqual(lazyBytes);
+  });
+
+  it('useToPdfQueue 与 ImagesToPdfTool 直接复用 result.blob，不触发惰性 bytes 拷贝', () => {
+    const queueSrc = readFileSync(
+      new URL('../src/hooks/useToPdfQueue.ts', import.meta.url),
+      'utf8',
+    );
+    const toolSrc = readFileSync(
+      new URL('../src/ui/tools/ImagesToPdfTool.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(queueSrc).toContain('result.blob');
+    expect(queueSrc).not.toMatch(/\bresult\.bytes\b/);
+    expect(toolSrc).toContain('out.blob');
+    expect(toolSrc).not.toMatch(/\bout\.bytes\b/);
   });
 });

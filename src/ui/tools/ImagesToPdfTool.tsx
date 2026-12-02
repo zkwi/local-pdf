@@ -254,7 +254,7 @@ export const ImagesToPdfTool = memo(function ImagesToPdfTool({
         { signal: abort.signal, onProgress: (done, total) => setProgress({ done, total }) },
       );
       if (abort.signal.aborted) return;
-      const blob = new Blob([out.bytes as BlobPart], { type: 'application/pdf' });
+      const blob = out.blob;
       const url = URL.createObjectURL(blob);
       const next: Result = {
         url,

@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ImageNote, ProcessResult } from '../core/image/compress.ts';
-import { decodeWithImage } from '../core/image/dom-decode.ts';
+import { canvasToTransferSource, decodeWithImage } from '../core/image/dom-decode.ts';
 import { limitPlan, outputName, planResize } from '../core/image/plan.ts';
 import type { EncodeFormat, ImageJobOptions } from '../core/image/plan.ts';
 import { displaySize, sniffImage } from '../core/image/sniff.ts';
 import type { ImageHeader } from '../core/image/sniff.ts';
 import { renderSvg, svgIntrinsicSize } from '../core/image/svg.ts';
 import { relativePathOf } from '../ui/files.ts';
-import { ImageJobError, processInWorker } from '../ui/image-client.ts';
+import {
+  BitmapTransferError,
+  ImageJobError,
+  processInWorker,
+  supportsBitmapTransfer,
+} from '../ui/image-client.ts';
 import type { ImageFailure } from '../worker/image-protocol.ts';
 
 export type ImageStatus = 'ready' | 'processing' | 'done' | 'kept' | 'skipped' | 'failed';
@@ -290,22 +295,33 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
       const svg = header?.format === 'svg' || isSvgItem(item);
       if (svg) {
         const intrinsic = svgIntrinsicSize(await item.file.text());
+        if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
         const plan = limitPlan(planResize(intrinsic, options, true), maxPixels);
-        const canvas = await renderSvg(item.file, plan, intrinsic, signal);
-        const png = await canvas.convertToBlob({ type: 'image/png' });
-        canvas.width = 0;
-        canvas.height = 0;
-        const result = await processInWorker(
-          {
-            file: png,
-            options,
-            maxPixels,
-            rasterized: { format: 'svg', sized: true },
-            pixels: plan.width * plan.height,
-          },
-          signal,
-        );
-        return { result, header };
+        const runSvg = async (preferBitmap: boolean): Promise<ProcessResult> => {
+          const canvas = await renderSvg(item.file, plan, intrinsic, signal);
+          const source = await canvasToTransferSource(canvas, preferBitmap, signal);
+          return processInWorker(
+            {
+              ...(source.bitmap !== undefined ? { bitmap: source.bitmap } : { file: source.file }),
+              options,
+              maxPixels,
+              rasterized: { format: 'svg', sized: true },
+              pixels: plan.width * plan.height,
+            },
+            signal,
+          );
+        };
+        const preferBitmap = supportsBitmapTransfer();
+        try {
+          const result = await runSvg(preferBitmap);
+          return { result, header };
+        } catch (error) {
+          if (preferBitmap && error instanceof BitmapTransferError) {
+            const result = await runSvg(false);
+            return { result, header };
+          }
+          throw error;
+        }
       }
       // 文件头里读到了尺寸就按它给 Worker 池记账，让桌面端跑满 3 Worker 并发
       const shown = header !== null ? displaySize(header) : null;
@@ -319,21 +335,37 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
         );
         return { result, header };
       } catch (error) {
-        // Worker 解不了、但 <img> 也许能显示（Safari 的 HEIC、TIFF）：主线程画成 PNG 再试一次
+        // Worker 解不了、但 <img> 也许能显示（Safari 的 HEIC、TIFF）：主线程解码后优先 ImageBitmap 零拷贝送进 Worker
         if (!(error instanceof ImageJobError && error.code === 'decode')) throw error;
-        const png = await decodeWithImage(item.file, maxPixels, signal).catch(() => {
-          throw error;
-        });
-        const result = await processInWorker(
-          {
-            file: png,
-            options,
-            maxPixels,
-            rasterized: { format: header?.format ?? 'unknown', sized: false },
-          },
-          signal,
-        );
-        return { result, header };
+        const runFallback = async (preferBitmap: boolean): Promise<ProcessResult> => {
+          const source = await decodeWithImage(item.file, maxPixels, signal, preferBitmap).catch(
+            (decodeError) => {
+              if (signal.aborted) throw decodeError;
+              throw error;
+            },
+          );
+          return processInWorker(
+            {
+              ...(source.bitmap !== undefined ? { bitmap: source.bitmap } : { file: source.file }),
+              options,
+              maxPixels,
+              rasterized: { format: header?.format ?? 'unknown', sized: false },
+              pixels: source.width * source.height,
+            },
+            signal,
+          );
+        };
+        const preferBitmap = supportsBitmapTransfer();
+        try {
+          const result = await runFallback(preferBitmap);
+          return { result, header };
+        } catch (fallbackError) {
+          if (preferBitmap && fallbackError instanceof BitmapTransferError) {
+            const result = await runFallback(false);
+            return { result, header };
+          }
+          throw fallbackError;
+        }
       }
     },
     [maxPixels, sniffItem],

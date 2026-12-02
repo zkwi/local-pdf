@@ -25,6 +25,7 @@ self.onmessage = async (event: MessageEvent<ImageWorkerRequest>): Promise<void> 
   try {
     const result = await processImage({
       file: request.file,
+      bitmap: request.bitmap,
       options: request.options,
       maxPixels: request.maxPixels,
       rasterized: request.rasterized,
@@ -37,5 +38,7 @@ self.onmessage = async (event: MessageEvent<ImageWorkerRequest>): Promise<void> 
       code: classify(error),
       detail: error instanceof Error ? error.message : String(error),
     });
+  } finally {
+    request.bitmap?.close();
   }
 };

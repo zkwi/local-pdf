@@ -135,7 +135,7 @@ export function useToPdfQueue() {
             },
           );
           if (unmountedRef.current || controller.signal.aborted) return;
-          const blob = new Blob([result.bytes as BlobPart], { type: 'application/pdf' });
+          const blob = result.blob;
           // 在状态更新器外面创建对象 URL，避免 StrictMode 双调更新器导致 URL 泄漏
           const url = URL.createObjectURL(blob);
           if (!jobsRef.current.some((j) => j.id === job.id)) {

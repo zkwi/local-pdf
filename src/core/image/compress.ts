@@ -57,12 +57,17 @@ export interface ImageNote {
 }
 
 export interface ProcessInput {
-  readonly file: Blob;
+  readonly file?: Blob;
+  /**
+   * 主线程光栅化（SVG）或 <img> 兜底解码零拷贝移交的 ImageBitmap；
+   * 提供时跳过文件头嗅探与 Worker 侧解码，直接进入 render()，并在结束/异常/取消时自动 close()。
+   */
+  readonly bitmap?: ImageBitmap;
   readonly options: ImageJobOptions;
   /** 单张解码和输出的像素上限（手机更低） */
   readonly maxPixels: number;
   /**
-   * 主线程先画成了 PNG 的图：format 是原来的格式（SVG、Safari 里的 HEIC 等），
+   * 主线程先画出来的图：format 是原来的格式（SVG、Safari 里的 HEIC 等），
    * sized 表示已经是最终尺寸（SVG 按目标尺寸栅格化），不用再缩放
    */
   readonly rasterized?: { readonly format: SourceFormat; readonly sized: boolean };
@@ -150,21 +155,40 @@ export async function processImage(
   signal?: AbortSignal,
 ): Promise<ProcessResult> {
   const { file, options } = input;
-  const header = await sniffFile(file);
-  const sourceFormat: SourceFormat = input.rasterized?.format ?? header.format;
-  if (header.animated) throw new ImageError('animated');
-  if (header.format === 'svg') throw new ImageError('svg');
-  signal?.throwIfAborted();
-
-  if (input.rasterized === undefined) {
-    const early = await tryKeepEarly(file, header, sourceFormat, options, input.maxPixels);
-    if (early !== null) return early;
-  }
-
-  const notes: ImageNote[] = [];
-  const { bitmap, limited } = await decode(file, header, input.maxPixels);
+  const externalBitmap = input.bitmap !== undefined;
+  let bitmap: ImageBitmap | null = input.bitmap ?? null;
   let canvas: OffscreenCanvas | null = null;
   try {
+    signal?.throwIfAborted();
+    let sourceFormat: SourceFormat;
+    let mayHaveAlpha: boolean;
+    let limited = false;
+    if (bitmap !== null) {
+      if (!(bitmap.width > 0 && bitmap.height > 0)) {
+        throw new ImageError('decode', 'empty bitmap');
+      }
+      sourceFormat = input.rasterized?.format ?? 'unknown';
+      mayHaveAlpha = true;
+    } else {
+      if (file === undefined) throw new ImageError('decode', 'missing image input');
+      const header = await sniffFile(file);
+      sourceFormat = input.rasterized?.format ?? header.format;
+      if (header.animated) throw new ImageError('animated');
+      if (header.format === 'svg') throw new ImageError('svg');
+      signal?.throwIfAborted();
+
+      if (input.rasterized === undefined) {
+        const early = await tryKeepEarly(file, header, sourceFormat, options, input.maxPixels);
+        if (early !== null) return early;
+      }
+
+      const decoded = await decode(file, header, input.maxPixels);
+      bitmap = decoded.bitmap;
+      limited = decoded.limited;
+      mayHaveAlpha = header.mayHaveAlpha;
+    }
+
+    const notes: ImageNote[] = [];
     signal?.throwIfAborted();
     const source = { width: bitmap.width, height: bitmap.height };
     // 栅格化过的 SVG 已经是最终尺寸
@@ -184,7 +208,7 @@ export async function processImage(
     let pixels: Uint8ClampedArray | null = null;
     const read = (): Uint8ClampedArray =>
       (pixels ??= ctx.getImageData(0, 0, canvas!.width, canvas!.height).data);
-    const hasAlpha = padded || (header.mayHaveAlpha && hasTransparency(read()));
+    const hasAlpha = padded || (mayHaveAlpha && hasTransparency(read()));
     const webp = await canEncode('webp');
     // 只有原格式写不出来、要在 PNG 和 JPEG 之间挑时才需要判断像不像照片
     const needPhoto =
@@ -207,7 +231,8 @@ export async function processImage(
     }
 
     // 格式、尺寸、背景都不用改时：本来就够小（按目标大小），或者这个工具不要求重新编码，直接给原图
-    const untouched = sourceFormat === format && !planChanged && !fill;
+    const canKeepFile = file !== undefined && !externalBitmap;
+    const untouched = canKeepFile && sourceFormat === format && !planChanged && !fill;
     const reason: ImageNote | null = !untouched
       ? null
       : options.targetBytes > 0
@@ -217,7 +242,7 @@ export async function processImage(
         : options.keepUnchanged
           ? { code: 'unchanged' }
           : null;
-    if (reason !== null) {
+    if (reason !== null && file !== undefined) {
       release(canvas);
       canvas = null;
       return await kept(file, format, source, sourceFormat, options, [
@@ -316,6 +341,7 @@ export async function processImage(
     release(canvas);
     canvas = null;
     if (
+      canKeepFile &&
       keepOriginal({
         sourceFormat,
         format,
@@ -346,7 +372,7 @@ export async function processImage(
     throw error;
   } finally {
     if (canvas !== null) release(canvas);
-    bitmap.close();
+    bitmap?.close();
   }
 }
 
