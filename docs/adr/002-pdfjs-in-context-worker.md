@@ -24,6 +24,6 @@ pdf.js 默认会 `new Worker(workerSrc)`。我们的转换流程本身已经在�
 
 ## 代价
 
-- worker chunk 变大（约 2 MB）。但它是懒加载的，首屏只有 ~210 kB。
+- worker chunk 变大（转换 Worker 主块约 1.7 MB，gzip 约 535 kB；DOCX 写入器已单独按需懒加载）。但它是懒加载的，首屏入口 JS 约 333 kB（gzip 约 106 kB；含单语言包、CSS 与 HTML 合计约 131–133 kB gzip）。
 - PDF 解析和版面分析共用一个线程。它们本来就是顺序执行的，没有损失。
 - pdf.js 会打一条 `Setting up fake worker` 的 warn，无害。

@@ -186,8 +186,8 @@ docs/               # 架构、中间模型、ADR
 - CI 在每次推送时跑格式检查、类型检查、测试和构建。
 - 四种界面语言共用一份全英文中立示例 `public/samples/demo.pdf`，由 `scripts/make-demo-pdf.py` 生成（本机需要 PyMuPDF）。
 - `docs/social-card.png`（英文，同时复制为 `public/og.png`）和 `docs/social-card.zh-CN.png` 由 `scripts/make-social-card.py` 生成（同样需要 PyMuPDF）。
-- README 里的截图是预览站 1100×860 的截图，默认英文：
-  `playwright screenshot --viewport-size="1100,860" --wait-for-timeout=3000 "http://localhost:4173/?lang=en" docs/screenshot.png`，
+- README 里的截图是预览站 1180×920 的截图，默认英文：
+  `playwright screenshot --viewport-size="1180,920" --wait-for-timeout=3000 "http://localhost:4173/?lang=en" docs/screenshot.png`，
   中文版换成 `?lang=zh-CN` 输出到 `docs/screenshot.zh-CN.png`。
 
 项目边界和提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，夹具分层、浏览器回归和私有样本规则见 [docs/TESTING.md](docs/TESTING.md)。

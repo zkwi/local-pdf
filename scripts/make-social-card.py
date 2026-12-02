@@ -27,8 +27,8 @@ CARDS = {
     "en": {
         "out": os.path.join(ROOT, "docs", "social-card.png"),
         "lines": [
-            [("PDF to Word / Markdown, entirely in your browser", "helv")],
-            [("Word, Markdown and images to PDF as well", "helv")],
+            [("9 PDF & image tools, entirely in your browser", "helv")],
+            [("PDF to Word / Markdown & back · compress, convert & resize images", "helv")],
         ],
         "checks": ["Nothing uploaded", "No sign-up", "Free & open source"],
         "font": "helv",
@@ -36,10 +36,10 @@ CARDS = {
     "zh-CN": {
         "out": os.path.join(ROOT, "docs", "social-card.zh-CN.png"),
         "lines": [
-            [("纯前端", "china-s"), ("PDF", "helv"), ("转", "china-s"),
-             ("Word / Markdown", "helv"), ("，文件不出本机", "china-s")],
-            [("Word", "helv"), ("、", "china-s"), ("Markdown", "helv"), ("、图片转", "china-s"),
-             ("PDF", "helv"), ("也在同一个页面", "china-s")],
+            [("9", "helv"), ("个纯前端", "china-s"), ("PDF", "helv"), ("与图片工具，文件不出本机", "china-s")],
+            [("PDF", "helv"), ("、", "china-s"), ("Word", "helv"), ("、", "china-s"),
+             ("Markdown", "helv"), ("、图片互转", "china-s"), ("·", "helv"),
+             ("批量压缩、转格式、改尺寸", "china-s")],
         ],
         "checks": ["不上传", "无需注册", "免费开源"],
         "font": "china-s",

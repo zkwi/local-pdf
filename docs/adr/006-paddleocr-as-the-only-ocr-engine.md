@@ -80,10 +80,11 @@ SDK 打进来的 ORT 胶水代码和 wasm 必须是同一版本；SDK 默认回�
 
 - SDK 用 `new URL('./assets/worker-entry-*.js', import.meta.url)` 起嵌套 Worker，
   依赖预构建会把 `import.meta.url` 指到 `.vite/deps/` 下 → 必须 `optimizeDeps.exclude`。
-- 排除之后它自己的 CommonJS 依赖（clipper-lib、opencv-js）会被原样下发，`import x from` 拿不到默认导出
-  → 用 `optimizeDeps.include: ['@paddleocr/paddleocr-js > clipper-lib', ...]` 单独预构建。
+- SDK 主入口顶层静态导入的 `@techstark/opencv-js` 与 `clipper-lib` 只在直连模式用到，预打包的
+  `worker-entry-*.js` 已自带这两份库；`vite.config.ts` 将它们 alias 到 `src/core/ocr/empty-stub.ts`，
+  既避开了 dev 下 CommonJS 默认导出问题，也消除了生产产物中约 10.5 MB 的重复打包块与 `fs/path/crypto` 告警。
 
-生产构建走 Rollup，没有这两个问题。
+第一条只影响 Vite dev 预构建；第二条的 alias 同时作用于开发态与生产构建。
 
 ## 代价
 

@@ -33,19 +33,19 @@ PDF 描述的是「在某个坐标画什么」，Word 描述的是「段落、�
 
 ```text
 core/contracts   ← 谁都可以依赖，它谁都不依赖
-core/util        ← 同上；文本清洗（XML 非法字符）、CJK 字符判断
+core/util        ← 同上；文本清洗（XML 非法字符）、CJK 字符判断、Store-only ZIP
 core/geometry    ← 只依赖 contracts
 core/pdf         ← contracts + geometry + pdfjs-dist
 core/layout      ← contracts + geometry + util     （不碰 pdf.js，纯函数，好测）
 core/semantic    ← contracts + geometry + layout/text
-core/docx        ← contracts + geometry + docx
+core/docx        ← contracts + geometry + docx     （由 converter 按需动态 import）
 core/markdown    ← contracts (+ 动态 import unified/remark、fflate)
 core/pdfgen      ← fflate、docx-preview、remark；转成 PDF：自写的 PDF 写入器 + 浏览器排版后的 DOM 坐标抽取（主线程，需要 DOM）
 core/ocr         ← contracts + geometry + util (+ 动态 import @paddleocr/paddleocr-js)
 core/converter   ← 以上全部，负责编排
-core/image       ← fflate；图片工具：文件头识别、缩放规则、PNG 编码与减色（svg.ts 要用 DOM，只在主线程调用）
+core/image       ← fflate；图片工具：文件头识别、缩放规则、PNG 编码与减色（svg.ts、dom-decode.ts 要用 DOM，只在主线程调用）
 worker/          ← converter；image.worker 只依赖 core/image
-i18n/            ← contracts（把 code / key + params 变成当前语言的文案）
+i18n/            ← contracts（把 code / key + params 变成当前语言的文案，按语言动态分块加载）
 ui/ hooks/       ← contracts + worker 协议 + i18n（不直接调 converter）
 ```
 
@@ -61,7 +61,9 @@ ui/ hooks/       ← contracts + worker 协议 + i18n（不直接调 converter�
 代价是这个 chunk 会比较大，但它是懒加载的，首屏不受影响。
 
 OCR 是例外：PaddleOCR.js 的直连模式依赖 `document`，只能用它的 `worker: true` 模式，
-于是转换 Worker 里会再起一个 OCR Worker。拓扑、模型下载与缓存见 ADR 006。
+于是转换 Worker 里会再起一个 OCR Worker。`vite.config.ts` 将 SDK 主入口里仅直连模式用到的
+`@techstark/opencv-js` 和 `clipper-lib` 指向 `core/ocr/empty-stub.ts`，避免把它们在 `worker-entry-*.js`
+之外重复打包；`core/ocr/pool.ts` 在同配置连续转换间短时复用引擎，空闲 60 秒或出错后自动销毁。拓扑、模型下载与缓存见 ADR 006。
 
 ### 2. Worker 里没有 document，要替换两个工厂
 
@@ -163,6 +165,6 @@ OCR 是例外：PaddleOCR.js 的直连模式依赖 `document`，只能用它的 
 - **自动处理。** 加图后自动开始，改设置时作废已有结果并重做（按代数丢弃过期结果）；「停止」后不再自动开始，直到加图、改设置或点「继续」。
   这套状态在 `hooks/useImageBatch.ts`；`ImageTool.tsx` 只负责拼界面，设置栏是 `ImageOptions.tsx`，列表的一行是 `ImageRow.tsx`。
 - **不变大保护。** 格式和尺寸都没要求改、结果又不比原图小，就给原文件。转换和改尺寸遇到本来就符合设置的图直接原样保留，不白白重新编码。
-- **SVG** 交给 `<img>` 在主线程按最终尺寸栅格化（createImageBitmap 解不了 SVG），再进 Worker；图片转 PDF 也走同一个函数。
+- **SVG** 与 `<img>` 兜底路径在主线程按最终尺寸栅格化（`createImageBitmap` 解不了 SVG），优先以 `ImageBitmap` 零拷贝移交 `image.worker`（不支持转移时回退 PNG Blob）；图片转 PDF 也复用同一套栅格化逻辑。
 - **取消**直接 terminate 那张图所在的 Worker，下一张需要时再起一个；Worker 崩溃（多半是内存）只算它手上这张失败。
 - 手机浏览器单张按约 1600 万像素的上限解码和输出，避开 iOS 的画布面积限制。
