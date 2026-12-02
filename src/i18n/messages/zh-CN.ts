@@ -164,6 +164,8 @@ export const zhCN = {
   'warning.scan-image-fallback':
     '第 {page} 页的扫描区域已按图片保留，图内文字不可编辑；如需文字，可关闭“保留图片”后重试',
   'warning.scan-layout-review': '第 {page} 页来自扫描文字层，图表和排版可能未还原，请对照原文核对',
+  'warning.scan-layout-review.ocr':
+    '第 {page} 页来自扫描识别，图表和排版可能未还原，请对照原文核对',
   'topdf.pastedName': '粘贴的 Markdown',
   'topdf.assetsAdded.one': '已记住 1 张图片，转换 .md 时会用上',
   'topdf.assetsAdded.other': '已记住 {count} 张图片，转换 .md 时会用上',
@@ -584,11 +586,43 @@ export const zhCN = {
   'topdf.assetsClear': '清除图片',
   'img.fit.label': '缩放方式',
   'img.summary.doneSimple': '已完成 {count} 张（共 {size}）',
+  'img.summary.svg.one': '另含 1 张 SVG（{size}）',
+  'img.summary.svg.other': '另含 {count} 张 SVG（{size}）',
   'img.summary.failed.one': '1 张失败',
   'img.summary.failed.other': '{count} 张失败',
   'img.summary.skipped.one': '1 张已跳过',
   'img.summary.skipped.other': '{count} 张已跳过',
   'compat.mobile.copyFailed': '未能自动复制，请长按上方链接手动复制',
+  'features.pdfImages.title': 'PNG / JPEG 清晰度可选',
+  'features.pdfImages.body':
+    '支持 96、150、300 DPI，屏幕浏览、文档配图或高清打印按需选择，逐页清晰导出。',
+  'features.pdfRange.title': '按页码范围一键打包',
+  'features.pdfRange.body':
+    '可导出全部页，也可只选 1-3, 5, 8- 等指定页码；单页直接下载图片，多页自动打成 zip。',
+  'seo.how.pdfImages.1': '把 PDF 拖进页面，或按 Ctrl+V 粘贴，也可以先试试示例文件。',
+  'seo.how.pdfImages.2':
+    '按需选择 PNG 或 JPEG、清晰度（96 / 150 / 300 DPI）和页码范围；每页都在你的浏览器里本地渲染。',
+  'seo.how.pdfImages.3': '单页直接下载图片，多页一键下载打包好的 zip 图片包。',
+  'seo.why.pdfImages':
+    '大多数在线 PDF 转图片工具都要先把文档上传到服务器再渲染。Local PDF 没有服务器：每一页都在你的浏览器里直接渲染成 PNG 或 JPEG，你可以在网络面板里亲自确认。发票、合同和演示文稿都不会离开你的电脑。',
+  'seo.faq.pdfImages.q1': '真的免费吗？',
+  'seo.faq.pdfImages.a1':
+    '是。MIT 协议开源，不用注册账号，不加水印，文件数量和大小都没有限制，只受你电脑内存约束。',
+  'seo.faq.pdfImages.q2': '会上传我的 PDF 吗？',
+  'seo.faq.pdfImages.a2':
+    '不会。这里没有可以上传的服务器，PDF 逐页渲染成图片全部在你的浏览器里完成，页面加载后断网也能用。',
+  'seo.faq.pdfImages.q3': 'PNG 和 JPEG 应该怎么选？',
+  'seo.faq.pdfImages.a3':
+    'PNG 无损压缩，文字、表格和细线条最清晰，没有压缩噪点，但文件偏大；JPEG 体积小得多，适合扫描件、照片和演示文稿，文字边缘会略柔和。',
+  'seo.faq.pdfImages.q4': '96、150、300 DPI 该选哪一档？',
+  'seo.faq.pdfImages.a4':
+    '96 DPI 体积最小，适合屏幕快速预览；150 DPI 兼顾清晰度与体积，大多数场景够用；300 DPI 达到打印级清晰度（A4 约 2480 × 3508 像素），但文件更大、渲染更慢。',
+  'seo.faq.pdfImages.q5': '能只导出部分页面吗？多页怎么下载？',
+  'seo.faq.pdfImages.a5':
+    '能。在「更多选项」的页码范围里填写如 1-3, 5, 8- 即可只导出这些页，留空则导出全部页。导出单页时直接下载图片文件，导出多页时自动打包成一个 zip 下载。',
+  'seo.faq.pdfImages.q6': '支持扫描件和加密 PDF 吗？哪些浏览器可以用？',
+  'seo.faq.pdfImages.a6':
+    '支持。扫描 PDF 会直接按原样渲染成图片（不需要走 OCR），带打开密码的 PDF 可在本机输入密码解锁后导出。建议在电脑上使用近期版本的 Chrome、Edge、Firefox 或 Safari 16.4 以上。',
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

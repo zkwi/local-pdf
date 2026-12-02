@@ -2,10 +2,13 @@ import './pdfjs-polyfill.ts';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_OPTIONS } from '../src/core/contracts/options.ts';
+import type { PrimitivePage } from '../src/core/contracts/primitives.ts';
 import { convert } from '../src/core/converter/convert.ts';
+import { analyzeDocument } from '../src/core/layout/analyze.ts';
 import { classifyError } from '../src/worker/classify.ts';
 import { isScanWithTextLayer } from '../src/core/ocr/engine.ts';
 import { normalizeSquashedSpan, PdfSession } from '../src/core/pdf/extractor.ts';
+import { span } from './helpers.ts';
 
 const FIXTURE = new URL('./fixtures/scan-text-layer-rot270.pdf', import.meta.url);
 const ASSET_BASE = 'http://localhost/';
@@ -85,10 +88,44 @@ describe('可搜索扫描件：/Rotate 270 的页面、不可见的压扁文字�
     const page = result.report.pages[0];
     expect(page?.images).toBe(0);
     expect(page?.confidence).toBeLessThan(0.6);
-    expect(page?.warnings.map((w) => w.code)).toContain('scan-layout-review');
+    const review = page?.warnings.find((w) => w.code === 'scan-layout-review');
+    expect(review?.params).toEqual({ page: 1, source: 'text-layer' });
     expect(page?.characters).toBeGreaterThan(500);
     expect((page?.paragraphs ?? 0) + (page?.headings ?? 0)).toBeGreaterThanOrEqual(2);
     expect(result.report.warnings.map((w) => w.code)).toContain('scan-text-layer');
     expect(result.outputs[0]?.blob.size).toBeGreaterThan(1000);
+  });
+
+  it('纯扫描 OCR 页（原页无文字层）的版面复核警告标记 source=ocr，不误报为扫描文字层', () => {
+    const ocrPage: PrimitivePage = {
+      index: 0,
+      width: 595,
+      height: 842,
+      rotation: 0,
+      ocrApplied: true,
+      spans: [span({ text: 'OCR 识别出的正文段落内容', x: 72, baseline: 120 })],
+      images: [
+        { id: 'bg', pageIndex: 0, isMask: false, bbox: { x: 0, y: 0, width: 595, height: 842 } },
+      ],
+      segments: [],
+      links: [],
+      textHealth: {
+        charCount: 12,
+        printableRatio: 1,
+        replacementRatio: 0,
+        imageCoverage: 1,
+        textCoverage: 0.05,
+        suspicious: false,
+        hiddenText: false,
+      },
+    };
+    const analyzed = analyzeDocument(
+      { metadata: { pageCount: 1, sourceFileName: 'scanned-no-text.pdf' }, pages: [ocrPage] },
+      new Map(),
+      DEFAULT_OPTIONS,
+    ).pages[0];
+    expect(analyzed?.warnings.map((w) => w.code)).toContain('ocr-applied');
+    const review = analyzed?.warnings.find((w) => w.code === 'scan-layout-review');
+    expect(review?.params).toEqual({ page: 1, source: 'ocr' });
   });
 });

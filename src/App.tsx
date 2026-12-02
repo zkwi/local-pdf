@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useConversionQueue } from './hooks/useConversionQueue.ts';
 import { useToPdfQueue } from './hooks/useToPdfQueue.ts';
-import { useI18n } from './i18n/index.tsx';
+import { formatToolDocTitle, joinDescription, useI18n } from './i18n/index.tsx';
 import type { Locale, MessageKey } from './i18n/index.tsx';
 import { SITE } from './site.ts';
 import { probeCapabilities } from './ui/capabilities.ts';
@@ -11,7 +11,7 @@ import { Features } from './ui/Features.tsx';
 import { droppedFiles } from './ui/files.ts';
 import { LanguageSelect } from './ui/LanguageSelect.tsx';
 import { Logo } from './ui/Logo.tsx';
-import { useTool } from './ui/router.ts';
+import { toolPath, useTool } from './ui/router.ts';
 import { SeoContent } from './ui/SeoContent.tsx';
 import { ShellContext } from './ui/shell.tsx';
 import type { FileSink, Shell } from './ui/shell.tsx';
@@ -126,12 +126,14 @@ export function App() {
   const toolTitle = t(`tool.${tool.id}.title` as MessageKey);
   /** 标签页标题和 og:title 共用的基础标题 */
   const baseTitle =
-    tool.id === 'pdf-to-word' ? t('app.docTitle') : t('tool.docTitle', { tool: toolTitle });
+    tool.id === 'pdf-to-word'
+      ? t('app.docTitle')
+      : formatToolDocTitle(locale, t('tool.docTitle'), toolTitle);
   /** 当前工具页的完整描述：head meta 与 SeoContent JSON-LD 共用 */
   const description =
     tool.id === 'pdf-to-word'
       ? t('meta.description')
-      : `${t(`tool.${tool.id}.lede` as MessageKey)} ${t('meta.suffix')}`;
+      : joinDescription(locale, t(`tool.${tool.id}.lede` as MessageKey), t('meta.suffix'));
 
   /**
    * 文件先问当前工具收不收；一个都收不下的话，找能收的工具切过去再交给它。
@@ -376,7 +378,7 @@ export function App() {
 
   // 统一同步当前工具和语言的 canonical、hreflang、description、og:locale 和 Open Graph
   useEffect(() => {
-    const page = new URL(location.pathname, location.origin);
+    const page = new URL(toolPath(tool), location.origin);
     const canonical = new URL(page);
     if (new URLSearchParams(location.search).get('lang') === locale) {
       canonical.searchParams.set('lang', locale);
@@ -398,7 +400,7 @@ export function App() {
       if (lang !== null) url.searchParams.set('lang', lang);
       link.href = url.href;
     }
-  }, [baseTitle, description, locale, tool.id]);
+  }, [baseTitle, description, locale, tool]);
 
   useEffect(() => {
     if (!busy) return;
@@ -497,9 +499,9 @@ export function App() {
               })}
             </section>
 
-            <Features group={tool.group} />
+            <Features tool={tool} />
 
-            <SeoContent group={tool.group} slug={tool.slug} description={description} />
+            <SeoContent tool={tool} description={description} />
           </main>
 
           <footer className="footer">

@@ -494,6 +494,14 @@ h3 {
   margin: 0;
   padding: 6px 12px;
   font-size: 13px;
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.dropzone--compact:not(.dropzone--disabled) .dropzone__picker:hover .dropzone__button {
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .dropzone--disabled {
@@ -1075,6 +1083,21 @@ h3 {
   gap: 6px;
   flex: none;
   align-items: center;
+}
+
+/* 失败/取消卡的「重试」是主操作，给轻轮廓边框与「反馈问题」拉开层级 */
+.job--error .job__actions button.btn--ghost,
+.job--cancelled .job__actions button.btn--ghost {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.job--error .job__actions button.btn--ghost:hover,
+.job--cancelled .job__actions button.btn--ghost:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .bar {
@@ -2714,6 +2737,7 @@ h3 {
 .imgrow__dir {
   flex: 0 1 auto;
   min-width: 0;
+  margin-right: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-faint);

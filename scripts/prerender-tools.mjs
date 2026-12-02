@@ -40,15 +40,24 @@ export const TOOL_GROUP = {
   'resize-images': 'image',
 };
 
+/** 工具页的内容变体：pdf-to-images 与 Word/Markdown 转出区分开，避免静态文案错配 */
+export function contentVariant(slug) {
+  const group = TOOL_GROUP[slug];
+  if (group === undefined) throw new Error(`未知工具：${slug}`);
+  return slug === 'pdf-to-images' ? 'pdf-to-images' : group;
+}
+
 /** 与 src/ui/Features.tsx 保持一致 */
-const GROUP_FEATURES = {
+const VARIANT_FEATURES = {
   'from-pdf': ['local', 'editable', 'ocr', 'free'],
+  'pdf-to-images': ['local', 'pdfImages', 'pdfRange', 'free'],
   'to-pdf': ['local', 'vector', 'compose', 'free'],
   image: ['local', 'shrink', 'batch', 'free'],
 };
 
-const GROUP_STEPS_PREFIX = {
+const VARIANT_STEPS_PREFIX = {
   'from-pdf': 'seo.how',
+  'pdf-to-images': 'seo.how.pdfImages',
   'to-pdf': 'seo.how.topdf',
   image: 'seo.how.image',
 };
@@ -58,6 +67,8 @@ const ALL_FEATURE_KEYS = [
   'editable',
   'ocr',
   'free',
+  'pdfImages',
+  'pdfRange',
   'vector',
   'compose',
   'shrink',
@@ -67,6 +78,17 @@ const STEP_COUNT = 3;
 const FAQ_COUNT = 6;
 
 export const LOCALES = ['en', 'zh-CN', 'zh-TW', 'ja'];
+
+/** 与 src/i18n/index.tsx 保持一致：英文句间用空格，中日文句末已有全角句号不插空格 */
+export function joinDescription(locale, lede, suffix) {
+  return locale === 'en' ? `${lede} ${suffix}` : `${lede}${suffix}`;
+}
+
+/** 与 src/i18n/index.tsx 保持一致：日文工具名以 ASCII 开头时在「で」后留半角空格，假名/汉字开头紧接 */
+export function formatToolDocTitle(locale, template, toolTitle) {
+  const title = locale === 'ja' && /^[A-Za-z0-9]/.test(toolTitle) ? ` ${toolTitle}` : toolTitle;
+  return template.replace('{tool}', title);
+}
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
 
@@ -89,12 +111,13 @@ export function loadMessages(locale) {
     'meta.suffix',
     ...TOOL_SLUGS.flatMap((slug) => [`tool.${slug}.title`, `tool.${slug}.lede`]),
     ...ALL_FEATURE_KEYS.flatMap((item) => [`features.${item}.title`, `features.${item}.body`]),
-    ...['seo.how', 'seo.how.topdf', 'seo.how.image'].flatMap((prefix) =>
+    ...['seo.how', 'seo.how.pdfImages', 'seo.how.topdf', 'seo.how.image'].flatMap((prefix) =>
       Array.from({ length: STEP_COUNT }, (_, i) => `${prefix}.${i + 1}`),
     ),
     'seo.why.body',
+    'seo.why.pdfImages',
     'seo.why.image',
-    ...['seo.faq.', 'seo.faq.image.'].flatMap((prefix) =>
+    ...['seo.faq.', 'seo.faq.pdfImages.', 'seo.faq.image.'].flatMap((prefix) =>
       Array.from({ length: FAQ_COUNT }, (_, i) => [
         `${prefix}q${i + 1}`,
         `${prefix}a${i + 1}`,
@@ -111,10 +134,9 @@ const js = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 /** 把首页的 HTML 改成某个工具页的；messages 是四种语言各自 loadMessages 的结果 */
 export function renderToolPage(html, slug, messages) {
   const en = messages.en;
-  const group = TOOL_GROUP[slug];
-  if (group === undefined) throw new Error(`未知工具：${slug}`);
-  const title = en['tool.docTitle'].replace('{tool}', en[`tool.${slug}.title`]);
-  const description = `${en[`tool.${slug}.lede`]} ${en['meta.suffix']}`;
+  const variant = contentVariant(slug);
+  const title = formatToolDocTitle('en', en['tool.docTitle'], en[`tool.${slug}.title`]);
+  const description = joinDescription('en', en[`tool.${slug}.lede`], en['meta.suffix']);
   const url = `${SITE_URL}${slug}`;
   let out = html;
   const replace = (pattern, replacement) => {
@@ -136,11 +158,11 @@ export function renderToolPage(html, slug, messages) {
   replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${url}$2`);
   replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${attr(title)}$2`);
   replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${attr(description)}$2`);
-  // 首屏静态内容：h1、描述、卖点、三步说明、Why 和 FAQ 按工具组同步替换
+  // 首屏静态内容：h1、描述、卖点、三步说明、Why 和 FAQ 按工具变体同步替换
   replace(/<h1>[^<]*<\/h1>/, `<h1>${text(en[`tool.${slug}.title`])}</h1>`);
   replace(/(<h1>[^<]*<\/h1>\s*<p>)[^<]*(<\/p>)/, `$1${text(description)}$2`);
 
-  const featuresHtml = GROUP_FEATURES[group]
+  const featuresHtml = VARIANT_FEATURES[variant]
     .map(
       (item) =>
         `<li><strong>${text(en[`features.${item}.title`])}.</strong> ${text(en[`features.${item}.body`])}</li>`,
@@ -151,7 +173,7 @@ export function renderToolPage(html, slug, messages) {
     `$1\n          ${featuresHtml}\n        $2`,
   );
 
-  const stepPrefix = GROUP_STEPS_PREFIX[group];
+  const stepPrefix = VARIANT_STEPS_PREFIX[variant];
   const stepsHtml = Array.from(
     { length: STEP_COUNT },
     (_, i) => `<li>${text(en[`${stepPrefix}.${i + 1}`])}</li>`,
@@ -161,10 +183,20 @@ export function renderToolPage(html, slug, messages) {
     `$1\n          ${stepsHtml}\n        $2`,
   );
 
-  const whyText = en[group === 'image' ? 'seo.why.image' : 'seo.why.body'];
-  replace(/(<h2>Why convert locally<\/h2>\s*<p>)[\s\S]*?(<\/p>)/, `$1${text(whyText)}$2`);
+  const whyKey =
+    variant === 'image'
+      ? 'seo.why.image'
+      : variant === 'pdf-to-images'
+        ? 'seo.why.pdfImages'
+        : 'seo.why.body';
+  replace(/(<h2>Why convert locally<\/h2>\s*<p>)[\s\S]*?(<\/p>)/, `$1${text(en[whyKey])}$2`);
 
-  const faqPrefix = group === 'image' ? 'seo.faq.image.' : 'seo.faq.';
+  const faqPrefix =
+    variant === 'image'
+      ? 'seo.faq.image.'
+      : variant === 'pdf-to-images'
+        ? 'seo.faq.pdfImages.'
+        : 'seo.faq.';
   const faqHtml = Array.from(
     { length: FAQ_COUNT },
     (_, i) =>
@@ -178,7 +210,7 @@ export function renderToolPage(html, slug, messages) {
   // 启动脚本里 React 接管前显示的中文、日文标题和标语
   for (const locale of LOCALES.filter((l) => l !== 'en')) {
     const m = messages[locale];
-    const localTitle = m['tool.docTitle'].replace('{tool}', m[`tool.${slug}.title`]);
+    const localTitle = formatToolDocTitle(locale, m['tool.docTitle'], m[`tool.${slug}.title`]);
     replace(
       new RegExp(`((?:'${locale}'|${locale}): \\[\\s*)'[^']*',(\\s*)'[^']*',`),
       `$1'${js(localTitle)}',$2'${js(m[`tool.${slug}.lede`])}',`,

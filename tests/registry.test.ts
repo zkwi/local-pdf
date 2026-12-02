@@ -40,9 +40,14 @@ describe('工具清单各处一致', () => {
     }
   });
 
-  it('每个工具都在导航里有自己的分组', () => {
+  it('每个工具都在导航里有自己的分组，且 pdf-to-images 有专属静态文案键', () => {
     for (const group of ['from-pdf', 'to-pdf', 'image']) {
       expect(TOOLS.filter((tool) => tool.group === group).length, group).toBe(3);
+    }
+    for (const table of [zhCN, zhTW, en, ja]) {
+      expect(Object.hasOwn(table, 'features.pdfImages.title')).toBe(true);
+      expect(Object.hasOwn(table, 'features.pdfRange.title')).toBe(true);
+      expect(Object.hasOwn(table, 'seo.why.pdfImages')).toBe(true);
     }
   });
 });

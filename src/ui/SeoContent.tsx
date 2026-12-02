@@ -3,15 +3,16 @@ import type { CSSProperties } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
 import { SITE } from '../site.ts';
-import type { ToolGroup } from './tools.ts';
+import type { Tool, ToolGroup } from './tools.ts';
 
 const FAQ_COUNT = 6;
 const STEP_COUNT = 3;
 const SITE_URL = 'https://localpdfconverter.com/';
 
+type Variant = ToolGroup | 'pdf-to-images';
+
 interface SeoContentProps {
-  readonly group: ToolGroup;
-  readonly slug: string;
+  readonly tool: Tool;
   readonly description: string;
 }
 
@@ -20,27 +21,44 @@ interface SeoContentProps {
  * 外加 schema.org 的 WebApplication + FAQPage 结构化数据（跟随当前工具与语言）。
  * index.html 及 prerender 生成的各工具静态页有一份英文静态版给不跑 JS 的爬虫。
  */
-export const SeoContent = memo(function SeoContent({ group, slug, description }: SeoContentProps) {
+export const SeoContent = memo(function SeoContent({ tool, description }: SeoContentProps) {
   const { t, locale } = useI18n();
-  // 图片工具有自己的一套问答；PDF 两个方向共用一套
+  const variant: Variant = tool.id === 'pdf-to-images' ? 'pdf-to-images' : tool.group;
+
+  // 图片工具和 PDF 转图片各自有专属问答；其余 PDF 文档转换共用一套
   const faq = useMemo(() => {
-    const faqPrefix = group === 'image' ? 'seo.faq.image.' : 'seo.faq.';
+    const faqPrefix =
+      variant === 'image'
+        ? 'seo.faq.image.'
+        : variant === 'pdf-to-images'
+          ? 'seo.faq.pdfImages.'
+          : 'seo.faq.';
     return Array.from({ length: FAQ_COUNT }, (_, i) => ({
       q: t(`${faqPrefix}q${i + 1}` as MessageKey),
       a: t(`${faqPrefix}a${i + 1}` as MessageKey),
     }));
-  }, [group, t]);
+  }, [t, variant]);
 
-  // 三步说明按工具组分三套：转成 PDF 的页面不该再说"把 PDF 拖进来"
+  // 三步说明按工具变体分四套：PDF 转图片不再说"下载 Word 或 Markdown"
   const steps = useMemo(() => {
-    const prefix = { 'from-pdf': 'seo.how', 'to-pdf': 'seo.how.topdf', image: 'seo.how.image' }[
-      group
-    ];
+    const prefix = {
+      'from-pdf': 'seo.how',
+      'pdf-to-images': 'seo.how.pdfImages',
+      'to-pdf': 'seo.how.topdf',
+      image: 'seo.how.image',
+    }[variant];
     return Array.from({ length: STEP_COUNT }, (_, i) => t(`${prefix}.${i + 1}` as MessageKey));
-  }, [group, t]);
+  }, [t, variant]);
+
+  const whyKey: MessageKey =
+    variant === 'image'
+      ? 'seo.why.image'
+      : variant === 'pdf-to-images'
+        ? 'seo.why.pdfImages'
+        : 'seo.why.body';
 
   const jsonLdHtml = useMemo(() => {
-    const url = slug === '' ? SITE_URL : `${SITE_URL}${slug}`;
+    const url = tool.slug === '' ? SITE_URL : `${SITE_URL}${tool.slug}`;
     const jsonLd = {
       '@context': 'https://schema.org',
       '@graph': [
@@ -70,7 +88,7 @@ export const SeoContent = memo(function SeoContent({ group, slug, description }:
       ],
     };
     return JSON.stringify(jsonLd).replace(/</g, '\\u003c');
-  }, [description, faq, locale, slug]);
+  }, [description, faq, locale, tool.slug]);
 
   return (
     <div className="content reveal" style={{ '--i': 4 } as CSSProperties}>
@@ -90,7 +108,7 @@ export const SeoContent = memo(function SeoContent({ group, slug, description }:
 
       <section className="seo seo--why">
         <h2>{t('seo.why.title')}</h2>
-        <p>{t(group === 'image' ? 'seo.why.image' : 'seo.why.body')}</p>
+        <p>{t(whyKey)}</p>
       </section>
 
       <section className="seo seo--faq">

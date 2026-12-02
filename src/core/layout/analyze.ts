@@ -253,7 +253,8 @@ function analyzePage(
   } = options.detectColumns
     ? segmentRegions(flowLines, page.width, undefined, gutters)
     : segmentRegions(flowLines, page.width, Number.POSITIVE_INFINITY);
-  const scan = page.ocrApplied || isScanWithTextLayer(page);
+  const fromTextLayer = !page.ocrApplied && isScanWithTextLayer(page);
+  const scan = page.ocrApplied || fromTextLayer;
   const confidence = scan ? Math.min(readingConfidence, 0.59) : readingConfidence;
   if (scan) {
     const kept =
@@ -263,7 +264,10 @@ function analyzePage(
     warnings.push({
       code: kept.length > 0 ? 'scan-image-fallback' : 'scan-layout-review',
       pageIndex: page.index,
-      params: { page: page.index + 1 },
+      params:
+        kept.length > 0
+          ? { page: page.index + 1 }
+          : { page: page.index + 1, source: page.ocrApplied ? 'ocr' : 'text-layer' },
     });
   }
 

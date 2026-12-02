@@ -129,6 +129,25 @@ export function interpolate(template: string, params?: MessageParams): string {
   });
 }
 
+/** 英文句间用空格拼接，中日文句末已有全角句号，不再插 ASCII 空格 */
+export function joinDescription(locale: Locale, lede: string, suffix: string): string {
+  return locale === 'en' ? `${lede} ${suffix}` : `${lede}${suffix}`;
+}
+
+/** 日文标题中「ブラウザで」后接 ASCII（如 PDF / Word）留半角空格，接假名/汉字则紧接 */
+export function formatToolDocTitle(locale: Locale, template: string, toolTitle: string): string {
+  const title = locale === 'ja' && /^[A-Za-z0-9]/.test(toolTitle) ? ` ${toolTitle}` : toolTitle;
+  return interpolate(template, { tool: title });
+}
+
+/** 区分纯扫描 OCR 与自带扫描文字层的版面复核文案 */
+export function warningMessageKey(warning: ConversionWarning): MessageKey {
+  if (warning.code === 'scan-layout-review' && warning.params?.source === 'ocr') {
+    return 'warning.scan-layout-review.ocr';
+  }
+  return `warning.${warning.code}` as MessageKey;
+}
+
 export interface I18n {
   readonly locale: Locale;
   readonly setLocale: (locale: Locale) => void;
@@ -209,7 +228,7 @@ export function I18nProvider({ children, initialLocale, initialMessages }: I18nP
       progressText: (p) => t(`progress.${p.key}` as MessageKey, p.params),
       stageLabel: (stage) => t(`stage.${stage}` as MessageKey),
       warningText: (w) =>
-        t(`warning.${w.code}` as MessageKey, {
+        t(warningMessageKey(w), {
           page: w.pageIndex !== undefined ? w.pageIndex + 1 : '',
           ...w.params,
         }),

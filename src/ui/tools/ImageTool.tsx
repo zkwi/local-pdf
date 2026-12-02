@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { canEncode } from '../../core/image/encode.ts';
 import { directoryOf } from '../../core/image/plan.ts';
 import { isSvgItem, useImageBatch } from '../../hooks/useImageBatch.ts';
+import type { ImageItem } from '../../hooks/useImageBatch.ts';
 import { useI18n } from '../../i18n/index.tsx';
 import type { MessageKey } from '../../i18n/index.tsx';
 import { DropZone } from '../DropZone.tsx';
@@ -34,6 +35,36 @@ const desktopLanes = (): number =>
 /** 三个图片工具共享一次 WebP 编码探测，不在挂载时重复建画布 */
 let webpProbe: Promise<boolean> | null = null;
 const probeWebp = (): Promise<boolean> => (webpProbe ??= canEncode('webp'));
+
+export interface ImageBatchSummary {
+  readonly rasterCount: number;
+  readonly svgCount: number;
+  readonly before: number;
+  readonly after: number;
+  readonly svgAfter: number;
+  readonly totalAfter: number;
+}
+
+/** 矢量图 SVG 和位图比体积没有意义，汇总时分开统计位图增减与 SVG 数量和输出大小 */
+export function summarizeImageBatch(finished: readonly ImageItem[]): ImageBatchSummary {
+  let rasterCount = 0;
+  let svgCount = 0;
+  let before = 0;
+  let after = 0;
+  let svgAfter = 0;
+  for (const item of finished) {
+    const outSize = item.result?.blob.size ?? 0;
+    if (isSvgItem(item)) {
+      svgCount++;
+      svgAfter += outSize;
+    } else {
+      rasterCount++;
+      before += item.file.size;
+      after += outSize;
+    }
+  }
+  return { rasterCount, svgCount, before, after, svgAfter, totalAfter: after + svgAfter };
+}
 
 interface ImageToolProps {
   readonly tool: Tool & { readonly id: ImageToolId };
@@ -178,20 +209,7 @@ export const ImageTool = memo(function ImageTool({
   }, [busy, items.length, onActivity, settled, tool.id]);
 
   const totalSize = useMemo(() => items.reduce((sum, item) => sum + item.file.size, 0), [items]);
-  // 矢量图 SVG 和位图比体积没有意义，汇总增减率排除 SVG
-  const rasterFinished = useMemo(() => finished.filter((item) => !isSvgItem(item)), [finished]);
-  const before = useMemo(
-    () => rasterFinished.reduce((sum, item) => sum + item.file.size, 0),
-    [rasterFinished],
-  );
-  const after = useMemo(
-    () => rasterFinished.reduce((sum, item) => sum + (item.result?.blob.size ?? 0), 0),
-    [rasterFinished],
-  );
-  const totalAfter = useMemo(
-    () => finished.reduce((sum, item) => sum + (item.result?.blob.size ?? 0), 0),
-    [finished],
-  );
+  const summary = useMemo(() => summarizeImageBatch(finished), [finished]);
   const failedCount = useMemo(
     () => items.filter((item) => item.status === 'failed').length,
     [items],
@@ -271,26 +289,36 @@ export const ImageTool = memo(function ImageTool({
               t('img.processing', { done: settled, total: items.length })
             ) : finished.length > 0 ? (
               <>
-                {rasterFinished.length > 0 ? (
+                {summary.rasterCount > 0 ? (
                   <>
                     {t('img.summary.done', {
-                      count: finished.length,
-                      before: formatSize(before),
-                      after: formatSize(after),
+                      count: summary.rasterCount,
+                      before: formatSize(summary.before),
+                      after: formatSize(summary.after),
                     })}
-                    {before > 0 && (
-                      <b className={after <= before ? 'saving' : 'saving saving--worse'}>
+                    {summary.before > 0 && (
+                      <b
+                        className={
+                          summary.after <= summary.before ? 'saving' : 'saving saving--worse'
+                        }
+                      >
                         {' '}
-                        {after <= before
-                          ? t('img.saved', { percent: Math.round((1 - after / before) * 100) })
-                          : t('img.grew', { percent: Math.round((after / before - 1) * 100) })}
+                        {summary.after <= summary.before
+                          ? t('img.saved', {
+                              percent: Math.round((1 - summary.after / summary.before) * 100),
+                            })
+                          : t('img.grew', {
+                              percent: Math.round((summary.after / summary.before - 1) * 100),
+                            })}
                       </b>
                     )}
+                    {summary.svgCount > 0 &&
+                      ` · ${tn('img.summary.svg', summary.svgCount, { size: formatSize(summary.svgAfter) })}`}
                   </>
                 ) : (
                   t('img.summary.doneSimple', {
-                    count: finished.length,
-                    size: formatSize(totalAfter),
+                    count: summary.svgCount,
+                    size: formatSize(summary.totalAfter),
                   })
                 )}
                 {extraIssues.length > 0 && ` · ${extraIssues.join(' · ')}`}

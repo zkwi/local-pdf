@@ -162,6 +162,8 @@ export const zhTW: Messages = {
   'warning.scan-image-fallback':
     '第 {page} 頁的掃描區域已按圖片保留，圖內文字不可編輯；如需文字，可關閉「保留圖片」後重試',
   'warning.scan-layout-review': '第 {page} 頁來自掃描文字層，圖表和排版可能未還原，請對照原文核對',
+  'warning.scan-layout-review.ocr':
+    '第 {page} 頁來自掃描辨識，圖表和排版可能未還原，請對照原文核對',
   'topdf.pastedName': '貼上的 Markdown',
   'topdf.assetsAdded.one': '已記住 1 張圖片，轉換 .md 時會用上',
   'topdf.assetsAdded.other': '已記住 {count} 張圖片，轉換 .md 時會用上',
@@ -582,9 +584,41 @@ export const zhTW: Messages = {
   'topdf.assetsClear': '清除圖片',
   'img.fit.label': '縮放方式',
   'img.summary.doneSimple': '已完成 {count} 張（共 {size}）',
+  'img.summary.svg.one': '另含 1 張 SVG（{size}）',
+  'img.summary.svg.other': '另含 {count} 張 SVG（{size}）',
   'img.summary.failed.one': '1 張失敗',
   'img.summary.failed.other': '{count} 張失敗',
   'img.summary.skipped.one': '1 張已略過',
   'img.summary.skipped.other': '{count} 張已略過',
   'compat.mobile.copyFailed': '未能自動複製，請長按上方連結手動複製',
+  'features.pdfImages.title': 'PNG / JPEG 清晰度可選',
+  'features.pdfImages.body':
+    '支援 96、150、300 DPI，螢幕瀏覽、文件配圖或高畫質列印依需求選擇，逐頁清晰匯出。',
+  'features.pdfRange.title': '依頁碼範圍一鍵打包',
+  'features.pdfRange.body':
+    '可匯出全部頁，也可只選 1-3, 5, 8- 等指定頁碼；單頁直接下載圖片，多頁自動打包成 zip。',
+  'seo.how.pdfImages.1': '把 PDF 拖進頁面，或按 Ctrl+V 貼上，也可以先試試範例檔案。',
+  'seo.how.pdfImages.2':
+    '依需求選擇 PNG 或 JPEG、清晰度（96 / 150 / 300 DPI）和頁碼範圍；每頁都在你的瀏覽器裡本機轉出。',
+  'seo.how.pdfImages.3': '單頁直接下載圖片，多頁一鍵下載打包好的 zip 圖片包。',
+  'seo.why.pdfImages':
+    '大多數線上 PDF 轉圖片工具都要先把文件上傳到伺服器再轉圖。Local PDF 沒有伺服器：每一頁都在你的瀏覽器裡直接轉成 PNG 或 JPEG，你可以在網路面板裡親自確認。發票、合約和簡報都不會離開你的電腦。',
+  'seo.faq.pdfImages.q1': '真的免費嗎？',
+  'seo.faq.pdfImages.a1':
+    '是。MIT 授權開源，不用註冊帳號，不加浮水印，檔案數量和大小都沒有限制，只受你電腦記憶體約束。',
+  'seo.faq.pdfImages.q2': '會上傳我的 PDF 嗎？',
+  'seo.faq.pdfImages.a2':
+    '不會。這裡沒有可以上傳的伺服器，PDF 逐頁轉成圖片全部在你的瀏覽器裡完成，頁面載入後離線也能用。',
+  'seo.faq.pdfImages.q3': 'PNG 和 JPEG 應該怎麼選？',
+  'seo.faq.pdfImages.a3':
+    'PNG 無損壓縮，文字、表格和細線條最清晰，沒有壓縮雜訊，但檔案偏大；JPEG 體積小得多，適合掃描檔、照片和簡報，文字邊緣會略柔和。',
+  'seo.faq.pdfImages.q4': '96、150、300 DPI 該選哪一檔？',
+  'seo.faq.pdfImages.a4':
+    '96 DPI 體積最小，適合螢幕快速預覽；150 DPI 兼顧清晰度與體積，多數場景夠用；300 DPI 達到列印級清晰度（A4 約 2480 × 3508 像素），但檔案更大、轉圖更慢。',
+  'seo.faq.pdfImages.q5': '能只匯出部分頁面嗎？多頁怎麼下載？',
+  'seo.faq.pdfImages.a5':
+    '能。在「更多選項」的頁碼範圍裡填寫如 1-3, 5, 8- 即可只匯出這些頁，留空則匯出全部頁。匯出單頁時直接下載圖片檔，匯出多頁時自動打包成一個 zip 下載。',
+  'seo.faq.pdfImages.q6': '支援掃描檔和加密 PDF 嗎？哪些瀏覽器可以用？',
+  'seo.faq.pdfImages.a6':
+    '支援。掃描 PDF 會直接依原樣轉成圖片（不需要走 OCR），帶開啟密碼的 PDF 可在本機輸入密碼解鎖後匯出。建議在電腦上使用近期版本的 Chrome、Edge、Firefox 或 Safari 16.4 以上。',
 };

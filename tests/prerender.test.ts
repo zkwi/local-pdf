@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { formatToolDocTitle, joinDescription } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
 import { ja } from '../src/i18n/messages/ja.ts';
 import { zhCN } from '../src/i18n/messages/zh-CN.ts';
@@ -46,10 +47,17 @@ describe('工具页静态 HTML', () => {
     for (const slug of TOOL_SLUGS) {
       const page = renderToolPage(html, slug, messages);
       const toolTitle = en[`tool.${slug}.title` as keyof typeof en];
-      const title = en['tool.docTitle'].replace('{tool}', toolTitle);
-      const description = `${en[`tool.${slug}.lede` as keyof typeof en]} ${en['meta.suffix']}`;
+      const title = formatToolDocTitle('en', en['tool.docTitle'], toolTitle);
+      const description = joinDescription(
+        'en',
+        en[`tool.${slug}.lede` as keyof typeof en],
+        en['meta.suffix'],
+      );
       expect(page).toContain(`<title>${title}</title>`);
-      expect(page).toContain(`content="${description}"`);
+      const descMatch = page.match(/<meta\s+name="description"\s+content="([^"]*)"/);
+      const ogDescMatch = page.match(/<meta\s+property="og:description"\s+content="([^"]*)"/);
+      expect(descMatch?.[1], `${slug} meta description`).toBe(description);
+      expect(ogDescMatch?.[1], `${slug} og:description`).toBe(description);
       expect(page).toContain(
         `<link rel="canonical" href="https://localpdfconverter.com/${slug}" />`,
       );
@@ -63,8 +71,9 @@ describe('工具页静态 HTML', () => {
       expect(page).toContain(`<h1>${toolTitle}</h1>`);
       for (const locale of ['zh-CN', 'zh-TW', 'ja'] as const) {
         const table = tables[locale];
-        const localTitle = table['tool.docTitle'].replace(
-          '{tool}',
+        const localTitle = formatToolDocTitle(
+          locale,
+          table['tool.docTitle'],
           table[`tool.${slug}.title` as keyof typeof table],
         );
         expect(page, `${slug} ${locale}`).toContain(`'${localTitle}'`);
@@ -73,13 +82,43 @@ describe('工具页静态 HTML', () => {
       expect(page).not.toContain(en['app.docTitle']);
       expect(page).not.toContain(zhCN['app.docTitle']);
     }
+
+    // 日文启动脚本中，汉字开头的工具名在「で」后不多插空格
+    const compressPage = renderToolPage(html, 'compress-images', messages);
+    expect(compressPage).toContain("'ブラウザで画像を圧縮 · Local PDF'");
+    expect(compressPage).not.toContain('ブラウザで 画像を圧縮');
+    const mdPage = renderToolPage(html, 'pdf-to-markdown', messages);
+    expect(mdPage).toContain("'ブラウザで PDF → Markdown · Local PDF'");
+
+    // CJK 描述拼接不在句号后插入空格
+    expect(
+      joinDescription('zh-CN', zhCN['tool.pdf-to-images.lede'], zhCN['meta.suffix']),
+    ).not.toContain('。 ');
+    expect(joinDescription('ja', ja['tool.pdf-to-images.lede'], ja['meta.suffix'])).not.toContain(
+      '。 ',
+    );
   });
 
-  it('每个工具页的静态卖点、三步说明、Why 与 FAQ 均按工具组替换', () => {
+  it('每个工具页的静态卖点、三步说明、Why 与 FAQ 均按工具变体替换', () => {
     for (const tool of TOOLS) {
       if (tool.slug === '') continue;
       expect(TOOL_GROUP[tool.slug], tool.slug).toBe(tool.group);
     }
+
+    const pdfImagesPage = renderToolPage(html, 'pdf-to-images', messages);
+    expect(pdfImagesPage).toContain(en['features.pdfImages.title']);
+    expect(pdfImagesPage).toContain(en['features.pdfRange.title']);
+    expect(pdfImagesPage).toContain(en['seo.how.pdfImages.2']);
+    expect(pdfImagesPage).toContain(en['seo.how.pdfImages.3']);
+    expect(pdfImagesPage).toContain(en['seo.why.pdfImages']);
+    expect(pdfImagesPage).toContain(en['seo.faq.pdfImages.q3']);
+    expect(pdfImagesPage).toContain(en['seo.faq.pdfImages.q4']);
+    expect(pdfImagesPage).toContain(en['seo.faq.pdfImages.a5']);
+    // PDF 转图片页不能残留 Word/Markdown/OCR 错配文案
+    expect(pdfImagesPage).not.toContain(en['features.editable.title']);
+    expect(pdfImagesPage).not.toContain(en['features.ocr.title']);
+    expect(pdfImagesPage).not.toContain(en['seo.how.3']);
+    expect(pdfImagesPage).not.toContain(en['seo.faq.q4']);
 
     const imgPage = renderToolPage(html, 'compress-images', messages);
     expect(imgPage).toContain(en['features.shrink.title']);

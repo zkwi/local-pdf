@@ -76,7 +76,7 @@ export const ja: Messages = {
   'nav.images': '画像',
   'nav.activity.saved': '{tool}、{count} 件を保持',
   'nav.activity.busy': '{tool}、{count} 件を処理中',
-  'tool.docTitle': 'ブラウザで {tool} · Local PDF',
+  'tool.docTitle': 'ブラウザで{tool} · Local PDF',
   'tool.pdf-to-word.title': 'PDF → Word',
   'tool.pdf-to-word.lede':
     'PDF を編集できる .docx にします。段落・表・画像・ヘッダーとフッターを再構成し、スキャンは自動で認識します。',
@@ -176,7 +176,9 @@ export const ja: Messages = {
   'warning.scan-image-fallback':
     '{page} ページのスキャン領域を画像で保持しました。画像内の文字は編集できません。文字が必要な場合は「画像を保持」をオフにして再試行してください',
   'warning.scan-layout-review':
-    '{page} ページはスキャン文字を使用しています。図表やレイアウトが復元されない場合があるため、原文と照合してください',
+    '{page} ページはスキャンのテキスト層を使用しています。図表やレイアウトが復元されない場合があるため、原文と照合してください',
+  'warning.scan-layout-review.ocr':
+    '{page} ページはスキャンの文字認識によるものです。図表やレイアウトが復元されない場合があるため、原文と照合してください',
   'topdf.pastedName': '貼り付けた Markdown',
   'topdf.assetsAdded.one': '画像 1 件を保持しました。.md の変換時に使います',
   'topdf.assetsAdded.other': '画像 {count} 件を保持しました。.md の変換時に使います',
@@ -648,10 +650,44 @@ export const ja: Messages = {
   'topdf.assetsClear': '画像をクリア',
   'img.fit.label': 'フィット方法',
   'img.summary.doneSimple': '{count} 枚完了（合計 {size}）',
+  'img.summary.svg.one': 'ほか SVG 1 枚（{size}）',
+  'img.summary.svg.other': 'ほか SVG {count} 枚（{size}）',
   'img.summary.failed.one': '1 枚失敗',
   'img.summary.failed.other': '{count} 枚失敗',
   'img.summary.skipped.one': '1 枚スキップ',
   'img.summary.skipped.other': '{count} 枚スキップ',
   'compat.mobile.copyFailed':
     '自動でコピーできませんでした。上のリンクを選択してコピーしてください',
+  'features.pdfImages.title': 'PNG / JPEG・解像度を選べる',
+  'features.pdfImages.body':
+    '96・150・300 DPI から用途に合わせて選択可能。画面閲覧から印刷品質までページごとに鮮明に書き出します。',
+  'features.pdfRange.title': 'ページ範囲指定と zip 一括保存',
+  'features.pdfRange.body':
+    '全ページでも 1-3, 5, 8- のような範囲指定でも書き出し可能。1 ページは画像そのまま、複数ページは zip にまとめます。',
+  'seo.how.pdfImages.1':
+    'PDF をページにドロップするか、Ctrl+V で貼り付けるか、まずサンプルを試します。',
+  'seo.how.pdfImages.2':
+    'PNG または JPEG、解像度（96 / 150 / 300 DPI）、必要に応じてページ範囲を選びます。描画はすべてブラウザ内で行われます。',
+  'seo.how.pdfImages.3':
+    '1 ページなら画像ファイルをそのまま、複数ページならまとめて zip でダウンロードします。',
+  'seo.why.pdfImages':
+    '多くのオンライン PDF 画像変換サービスは文書をサーバーにアップロードして描画します。Local PDF にはサーバーがありません。各ページをブラウザ内で直接 PNG や JPEG に書き出し、ネットワークパネルで確認できます。請求書や契約書、資料がパソコンの外に出ることはありません。',
+  'seo.faq.pdfImages.q1': '本当に無料ですか？',
+  'seo.faq.pdfImages.a1':
+    'はい。MIT ライセンスのオープンソースで、アカウント登録も透かしも不要。ファイル数やサイズの制限はパソコンのメモリ以外にありません。',
+  'seo.faq.pdfImages.q2': 'PDF はアップロードされますか？',
+  'seo.faq.pdfImages.a2':
+    'いいえ。アップロード先のサーバー自体が存在せず、各ページの画像書き出しはすべてブラウザ内で完結します。読み込み後はオフラインでも動作します。',
+  'seo.faq.pdfImages.q3': 'PNG と JPEG はどう選べばいいですか？',
+  'seo.faq.pdfImages.a3':
+    'PNG は可逆圧縮で文字・表・細い線がくっきり残り、圧縮ノイズが出ない代わりにファイルが大きくなります。JPEG は軽く、スキャンや写真・スライド向きで、文字の輪郭はわずかに柔らかくなります。',
+  'seo.faq.pdfImages.q4': '96・150・300 DPI のどれを選べばいいですか？',
+  'seo.faq.pdfImages.a4':
+    '96 DPI は最小サイズで画面確認向け、150 DPI は鮮明さと軽さのバランスがよく普段使いに最適です。300 DPI は印刷品質（A4 で約 2480 × 3508 ピクセル）ですが、サイズが大きく描画にも時間がかかります。',
+  'seo.faq.pdfImages.q5': '特定のページだけ書き出せますか？複数ページはどう保存されますか？',
+  'seo.faq.pdfImages.a5':
+    'できます。「詳細オプション」のページ範囲に 1-3, 5, 8- のように指定すれば対象ページだけ書き出し、空欄なら全ページになります。1 ページなら画像そのまま、複数ページなら 1 つの zip にまとめてダウンロードできます。',
+  'seo.faq.pdfImages.q6': 'スキャン PDF やパスワード付き PDF にも対応していますか？',
+  'seo.faq.pdfImages.a6':
+    '対応しています。スキャンページは OCR を介さずそのまま画像として書き出せ、パスワード付き PDF もブラウザ内で解除して変換できます。パソコンの最新 Chrome・Edge・Firefox・Safari 16.4 以降をおすすめします。',
 };

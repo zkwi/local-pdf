@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interpolate, loadLocale } from '../src/i18n/index.tsx';
+import { interpolate, loadLocale, warningMessageKey } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
 import { ja } from '../src/i18n/messages/ja.ts';
 import { zhCN } from '../src/i18n/messages/zh-CN.ts';
@@ -36,16 +36,37 @@ describe('i18n 文案表', () => {
         `compose.quality.${v}.hint`,
       ]),
       ...['word', 'markdown', 'images', 'compress', 'convert', 'resize'].map((v) => `nav.${v}`),
-      ...['local', 'editable', 'ocr', 'free', 'vector', 'compose', 'shrink', 'batch'].flatMap(
-        (v) => [`features.${v}.title`, `features.${v}.body`],
-      ),
-      ...[1, 2, 3].flatMap((i) => [`seo.how.${i}`, `seo.how.topdf.${i}`, `seo.how.image.${i}`]),
+      ...[
+        'local',
+        'editable',
+        'ocr',
+        'free',
+        'pdfImages',
+        'pdfRange',
+        'vector',
+        'compose',
+        'shrink',
+        'batch',
+      ].flatMap((v) => [`features.${v}.title`, `features.${v}.body`]),
+      ...[1, 2, 3].flatMap((i) => [
+        `seo.how.${i}`,
+        `seo.how.pdfImages.${i}`,
+        `seo.how.topdf.${i}`,
+        `seo.how.image.${i}`,
+      ]),
+      'seo.why.body',
+      'seo.why.pdfImages',
+      'seo.why.image',
       ...[1, 2, 3, 4, 5, 6].flatMap((i) => [
         `seo.faq.q${i}`,
         `seo.faq.a${i}`,
+        `seo.faq.pdfImages.q${i}`,
+        `seo.faq.pdfImages.a${i}`,
         `seo.faq.image.q${i}`,
         `seo.faq.image.a${i}`,
       ]),
+      'img.summary.svg.one',
+      'img.summary.svg.other',
     ];
     for (const table of [zhCN, en, ja, zhTW]) {
       for (const key of keys) expect(Object.hasOwn(table, key), key).toBe(true);
@@ -72,6 +93,9 @@ describe('i18n 文案表', () => {
       'page-limit-exceeded',
       'image-budget-exceeded',
       'scan-text-layer',
+      'scan-image-fallback',
+      'scan-layout-review',
+      'scan-layout-review.ocr',
       'page-size-clamped',
       'no-text-found',
     ];
@@ -123,5 +147,26 @@ describe('按需加载语言包与术语一致性', () => {
       expect(value, `zhTW.${key}`).not.toContain('掃描件');
       expect(value, `zhTW.${key}`).not.toContain('示例');
     }
+  });
+
+  it('扫描版面复核告警区分「扫描识别」与「扫描文字层」', () => {
+    const ocrKey = warningMessageKey({
+      code: 'scan-layout-review',
+      pageIndex: 0,
+      params: { page: 1, source: 'ocr' },
+    });
+    const layerKey = warningMessageKey({
+      code: 'scan-layout-review',
+      pageIndex: 0,
+      params: { page: 1, source: 'text-layer' },
+    });
+    expect(ocrKey).toBe('warning.scan-layout-review.ocr');
+    expect(layerKey).toBe('warning.scan-layout-review');
+    expect(zhCN[ocrKey]).toContain('扫描识别');
+    expect(zhCN[ocrKey]).not.toContain('扫描文字层');
+    expect(zhCN[layerKey]).toContain('扫描文字层');
+    expect(zhTW[ocrKey]).toContain('掃描辨識');
+    expect(zhTW[ocrKey]).not.toContain('掃描文字層');
+    expect(zhTW[layerKey]).toContain('掃描文字層');
   });
 });

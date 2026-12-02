@@ -176,7 +176,9 @@ export const en: Messages = {
   'warning.scan-image-fallback':
     'Scanned regions on page {page} were kept as images; their text is not editable. Turn off “Keep images” and retry for text',
   'warning.scan-layout-review':
-    'Page {page} uses scanned text; charts and layout may not be reconstructed. Check against the original',
+    'Page {page} uses a scanned text layer; charts and layout may not be reconstructed. Check against the original',
+  'warning.scan-layout-review.ocr':
+    'Page {page} comes from scanned-page OCR; charts and layout may not be reconstructed. Check against the original',
   'topdf.pastedName': 'Pasted Markdown',
   'topdf.assetsAdded.one': '1 image kept; it will be used when a .md file is converted',
   'topdf.assetsAdded.other': '{count} images kept; they will be used when a .md file is converted',
@@ -650,9 +652,44 @@ export const en: Messages = {
   'topdf.assetsClear': 'Clear images',
   'img.fit.label': 'Fit mode',
   'img.summary.doneSimple': '{count} done ({size} total)',
+  'img.summary.svg.one': 'plus 1 SVG ({size})',
+  'img.summary.svg.other': 'plus {count} SVGs ({size})',
   'img.summary.failed.one': '1 failed',
   'img.summary.failed.other': '{count} failed',
   'img.summary.skipped.one': '1 skipped',
   'img.summary.skipped.other': '{count} skipped',
   'compat.mobile.copyFailed': 'Could not copy automatically; select and copy the link above',
+  'features.pdfImages.title': 'Crisp PNG or compact JPEG',
+  'features.pdfImages.body':
+    'Pick 96, 150 or 300 DPI for screen sharing, documents or printing; every page is rendered sharply as an image.',
+  'features.pdfRange.title': 'Pick pages, download as zip',
+  'features.pdfRange.body':
+    'Export every page or only a range such as 1-3, 5, 8-; a single page downloads directly and multiple pages are packed into one zip.',
+  'seo.how.pdfImages.1':
+    'Drop a PDF onto the page, paste it with Ctrl+V, or try the sample file first.',
+  'seo.how.pdfImages.2':
+    'Pick PNG or JPEG, resolution (96 / 150 / 300 DPI) and an optional page range; every page is rendered right inside your browser.',
+  'seo.how.pdfImages.3':
+    'Download the image directly for a single page, or grab all exported pages together in one zip file.',
+  'seo.why.pdfImages':
+    'Most online PDF-to-image tools upload your document to a server before rendering it. Local PDF has no server: every page is rendered to PNG or JPEG inside your browser, and you can verify that in the network panel. Invoices, contracts and slides never leave your computer.',
+  'seo.faq.pdfImages.q1': 'Is it really free?',
+  'seo.faq.pdfImages.a1':
+    'Yes. It is open source under the MIT licence, needs no account, adds no watermark, and has no limit on the number or size of files beyond the memory of your computer.',
+  'seo.faq.pdfImages.q2': 'Does it upload my PDF?',
+  'seo.faq.pdfImages.a2':
+    'No. There is no server to upload to: every page is rendered into images inside your browser, and the page keeps working offline once loaded.',
+  'seo.faq.pdfImages.q3': 'Should I choose PNG or JPEG?',
+  'seo.faq.pdfImages.a3':
+    'PNG is lossless, so text, tables and sharp lines stay crisp with no compression artefacts, though files are larger. JPEG is much smaller and works well for scans, photos and slides where a slight softening of text edges is fine.',
+  'seo.faq.pdfImages.q4': 'Which resolution (96, 150 or 300 DPI) should I pick?',
+  'seo.faq.pdfImages.a4':
+    '96 DPI is compact and enough for quick previews on screen; 150 DPI balances sharpness and file size for most uses; 300 DPI gives print-grade detail (about 2480 × 3508 pixels for A4) with larger files and longer rendering time.',
+  'seo.faq.pdfImages.q5':
+    'Can I export only specific pages, and how are multiple pages downloaded?',
+  'seo.faq.pdfImages.a5':
+    'Yes. Enter a page range under “More options” such as 1-3, 5, 8- to export only those pages, or leave it blank for all pages. Exporting 1 page downloads the image file directly; exporting multiple pages packs them into a single zip file.',
+  'seo.faq.pdfImages.q6': 'Does it work with scanned or password-protected PDFs?',
+  'seo.faq.pdfImages.a6':
+    'Yes. Scanned pages are rendered directly as images without running OCR, and password-protected PDFs will prompt for the opening password locally in your browser. Recent Chrome, Edge, Firefox and Safari 16.4 or later on a computer are recommended.',
 };

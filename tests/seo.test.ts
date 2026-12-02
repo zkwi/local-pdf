@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { formatToolDocTitle, joinDescription } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
 import { ja } from '../src/i18n/messages/ja.ts';
 import { zhCN } from '../src/i18n/messages/zh-CN.ts';
@@ -48,11 +49,39 @@ describe('index.html 的静态 SEO 内容', () => {
     expect(html).toContain('property="og:image:alt"');
   });
 
-  it('meta description 与英文文案表一致，且声明深浅色 theme-color', () => {
-    expect(html).toContain(`content="${en['meta.description']}"`);
+  it('meta description 与 og:description 均与英文文案表一致，且声明深浅色 theme-color', () => {
+    const descMatch = html.match(/<meta\s+name="description"\s+content="([^"]*)"/);
+    const ogDescMatch = html.match(/<meta\s+property="og:description"\s+content="([^"]*)"/);
+    expect(descMatch?.[1]).toBe(en['meta.description']);
+    expect(ogDescMatch?.[1]).toBe(en['meta.description']);
     expect(html).toContain('name="theme-color"');
     expect(html).toContain('media="(prefers-color-scheme: light)"');
     expect(html).toContain('media="(prefers-color-scheme: dark)"');
+  });
+
+  it('CJK 描述拼接不在句号后多出空格，日文标题按首字符决定空格', () => {
+    expect(
+      joinDescription('zh-CN', zhCN['tool.pdf-to-markdown.lede'], zhCN['meta.suffix']),
+    ).not.toContain('。 ');
+    expect(
+      joinDescription('zh-TW', zhTW['tool.pdf-to-markdown.lede'], zhTW['meta.suffix']),
+    ).not.toContain('。 ');
+    expect(joinDescription('ja', ja['tool.pdf-to-markdown.lede'], ja['meta.suffix'])).not.toContain(
+      '。 ',
+    );
+    expect(joinDescription('en', en['tool.pdf-to-markdown.lede'], en['meta.suffix'])).toBe(
+      `${en['tool.pdf-to-markdown.lede']} ${en['meta.suffix']}`,
+    );
+
+    expect(formatToolDocTitle('ja', ja['tool.docTitle'], ja['tool.compress-images.title'])).toBe(
+      'ブラウザで画像を圧縮 · Local PDF',
+    );
+    expect(formatToolDocTitle('ja', ja['tool.docTitle'], ja['tool.images-to-pdf.title'])).toBe(
+      'ブラウザで画像 → PDF · Local PDF',
+    );
+    expect(formatToolDocTitle('ja', ja['tool.docTitle'], ja['tool.pdf-to-markdown.title'])).toBe(
+      'ブラウザで PDF → Markdown · Local PDF',
+    );
   });
 });
 

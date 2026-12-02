@@ -8,6 +8,7 @@ import { isDocOptionsDefault } from '../src/ui/DocOptionsPanel.tsx';
 import { isPdfOptionsDefault, resetPdfOptions } from '../src/ui/OptionsPanel.tsx';
 import { acceptsFile, isImageFile, routeTool, toolById } from '../src/ui/tools.ts';
 import { docOptionsDiffer } from '../src/ui/tools/DocToPdfTool.tsx';
+import { summarizeImageBatch } from '../src/ui/tools/ImageTool.tsx';
 import { pdfOptionsDiffer } from '../src/ui/tools/PdfConvertTool.tsx';
 
 const file = (name: string, type = ''): File => new File(['x'], name, { type });
@@ -132,5 +133,58 @@ describe('跨工具设置隔离与重转比对', () => {
       status: 'ready',
     };
     expect(isSvgItem(item)).toBe(true);
+  });
+
+  it('图片底栏汇总在纯位图、纯 SVG 与位图+SVG 混批时口径一致', () => {
+    const doneItem = (name: string, type: string, inSize: number, outSize: number): ImageItem => ({
+      id: name,
+      file: new File([new Uint8Array(inSize)], name, { type }),
+      path: name,
+      url: '',
+      header: null,
+      previewable: true,
+      status: 'done',
+      result: {
+        blob: new Blob([new Uint8Array(outSize)], { type: 'image/png' }),
+        url: '',
+        name: name.replace(/\.svg$/i, '.png'),
+        format: 'png',
+        width: 100,
+        height: 100,
+        kept: false,
+        notes: [],
+      },
+    });
+
+    const png = doneItem('square.png', 'image/png', 9000, 289);
+    const svg = doneItem('circle.svg', 'image/svg+xml', 140, 2048);
+
+    // 纯位图
+    expect(summarizeImageBatch([png])).toEqual({
+      rasterCount: 1,
+      svgCount: 0,
+      before: 9000,
+      after: 289,
+      svgAfter: 0,
+      totalAfter: 289,
+    });
+    // 纯 SVG
+    expect(summarizeImageBatch([svg])).toEqual({
+      rasterCount: 0,
+      svgCount: 1,
+      before: 0,
+      after: 0,
+      svgAfter: 2048,
+      totalAfter: 2048,
+    });
+    // 位图 + SVG 混批：rasterCount 只数位图，SVG 单独记张数和输出体积
+    expect(summarizeImageBatch([png, svg])).toEqual({
+      rasterCount: 1,
+      svgCount: 1,
+      before: 9000,
+      after: 289,
+      svgAfter: 2048,
+      totalAfter: 2337,
+    });
   });
 });

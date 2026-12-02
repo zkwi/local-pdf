@@ -2,13 +2,25 @@ import { memo } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
-import type { ToolGroup } from './tools.ts';
+import type { Tool, ToolGroup } from './tools.ts';
 
-type Item = 'local' | 'editable' | 'ocr' | 'free' | 'vector' | 'compose' | 'shrink' | 'batch';
+type Variant = ToolGroup | 'pdf-to-images';
+type Item =
+  | 'local'
+  | 'editable'
+  | 'ocr'
+  | 'free'
+  | 'pdfImages'
+  | 'pdfRange'
+  | 'vector'
+  | 'compose'
+  | 'shrink'
+  | 'batch';
 
-/** 每组四张卖点卡：本地和免费共用，中间两张按工具组换 */
-const ITEMS: Record<ToolGroup, readonly Item[]> = {
+/** 每组四张卖点卡：本地和免费共用，中间两张按工具换；PDF 转图片单独区分，不提 Word/OCR */
+const ITEMS: Record<Variant, readonly Item[]> = {
   'from-pdf': ['local', 'editable', 'ocr', 'free'],
+  'pdf-to-images': ['local', 'pdfImages', 'pdfRange', 'free'],
   'to-pdf': ['local', 'vector', 'compose', 'free'],
   image: ['local', 'shrink', 'batch', 'free'],
 };
@@ -17,8 +29,9 @@ const ITEMS: Record<ToolGroup, readonly Item[]> = {
  * 拖放区下面的四张卖点卡。一眼看清"为什么用这个"，比散落各处的小标签清楚。
  * 整个区块是首屏第 2 个入场的，四张卡再各自错开一点（见 styles.css 的 .reveal）。
  */
-export const Features = memo(function Features({ group }: { readonly group: ToolGroup }) {
+export const Features = memo(function Features({ tool }: { readonly tool: Tool }) {
   const { t } = useI18n();
+  const variant: Variant = tool.id === 'pdf-to-images' ? 'pdf-to-images' : tool.group;
   return (
     <section
       className="features reveal"
@@ -29,7 +42,7 @@ export const Features = memo(function Features({ group }: { readonly group: Tool
         {t('features.label')}
       </h2>
       <ul className="features__list">
-        {ITEMS[group].map((item, index) => (
+        {ITEMS[variant].map((item, index) => (
           <li key={item} className="features__item" style={{ '--i': index } as CSSProperties}>
             <span className="features__icon" aria-hidden="true">
               {ICONS[item]}
@@ -62,6 +75,20 @@ const ICONS: Record<Item, ReactElement> = {
     <svg viewBox="0 0 24 24">
       <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
       <path d="M8 9h8M8 12h8M8 15h5" />
+    </svg>
+  ),
+  pdfImages: (
+    <svg viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="8.5" cy="9.5" r="1.5" />
+      <path d="m21 16-5-5-8 8" />
+    </svg>
+  ),
+  pdfRange: (
+    <svg viewBox="0 0 24 24">
+      <rect x="4" y="3" width="12" height="15" rx="2" />
+      <path d="M8 21h10a2 2 0 0 0 2-2V7" />
+      <path d="M8 8h4M8 12h4" />
     </svg>
   ),
   free: (
