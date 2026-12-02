@@ -2,7 +2,6 @@ import type { Messages } from './zh-CN.ts';
 
 export const zhTW: Messages = {
   'app.title': 'Local PDF',
-  'app.feature': 'PDF 轉 Word / Markdown',
   'app.tagline': '你的 PDF 不離開本機：轉換全部在瀏覽器裡完成，不上傳。',
   'app.badgeLocal': '本機轉換',
   'app.badgeLocalTitle': '沒有任何上傳介面，離線也能用',
@@ -32,8 +31,8 @@ export const zhTW: Messages = {
   'app.github': 'GitHub 儲存庫',
   'drop.more': '繼續加入 PDF：拖到這裡，或點擊選擇',
   'drop.paste': '也可以按 Ctrl+V 直接貼上檔案',
-  'drop.sample': '手邊沒有檔案？試試示例 PDF',
-  'drop.sampleFailed': '示例檔案載入失敗，請稍後再試',
+  'drop.sample': '手邊沒有檔案？試試範例 PDF',
+  'drop.sampleFailed': '範例檔案載入失敗，請稍後再試',
   'footer.source': '原始碼',
   'footer.issues': '回報問題',
   'footer.version': '版本 {version}',
@@ -56,7 +55,7 @@ export const zhTW: Messages = {
   'images.label': '圖片輸出',
   'images.format.label': '格式',
   'images.format.png.hint': 'PNG 無損，文字和線條最清晰，檔案較大。',
-  'images.format.jpeg.hint': 'JPEG 體積小，適合掃描件和照片；文字邊緣略糊。',
+  'images.format.jpeg.hint': 'JPEG 體積小，適合掃描檔和照片；文字邊緣略糊。',
   'images.dpi.label': '清晰度',
   'images.dpi.96.hint': '螢幕上看夠用，檔案最小。',
   'images.dpi.150.hint': '清晰度和體積的折衷，多數場景夠用。',
@@ -79,7 +78,7 @@ export const zhTW: Messages = {
   'tool.docTitle': '{tool}，本機轉換 · Local PDF',
   'tool.pdf-to-word.title': 'PDF 轉 Word',
   'tool.pdf-to-word.lede':
-    '把 PDF 變成可以接著編輯的 .docx：段落、表格、圖片、頁首頁尾都重建，掃描件自動辨識。',
+    '把 PDF 變成可以接著編輯的 .docx：段落、表格、圖片、頁首頁尾都重建，掃描檔自動辨識。',
   'tool.pdf-to-markdown.title': 'PDF 轉 Markdown',
   'tool.pdf-to-markdown.lede': '同一套版面辨識，輸出 .md，有圖片時連圖片和座標清單一起打包。',
   'tool.pdf-to-images.title': 'PDF 轉圖片',
@@ -144,7 +143,6 @@ export const zhTW: Messages = {
   'compose.done': '已產生 {pages} 頁 PDF（{size}）',
   'compose.download': '下載 PDF',
   'compose.failed': '產生失敗：{detail}',
-  'compose.stale': '圖片或設定改過了，需要重新產生。',
   'compose.cancel': '取消',
   'topdf.queued': '排隊中',
   'topdf.stage.render': '正在排版',
@@ -208,7 +206,7 @@ export const zhTW: Messages = {
   'advanced.toggle': '更多選項',
   'advanced.reset': '恢復預設',
 
-  'ocr.label': '掃描件辨識（OCR）',
+  'ocr.label': '掃描檔辨識（OCR）',
   'ocr.auto': '自動',
   'ocr.auto.hint': '只對沒有文字層的頁面辨識，一般 PDF 不受影響。',
   'ocr.off': '關閉',
@@ -227,12 +225,12 @@ export const zhTW: Messages = {
   'ocr.language.en': '僅英文',
   'ocr.language.ja': '日文 + 英文',
   'ocr.download.hint':
-    '第一次辨識掃描件時會下載辨識元件（約 {size}），之後保存在瀏覽器裡，離線也能用。只下載，不上傳。',
+    '第一次辨識掃描檔時會下載辨識元件（約 {size}），之後保存在瀏覽器裡，離線也能用。只下載，不上傳。',
   'ocr.japaneseNeedsSmall': '標準精度不支援日文，已自動切換到高精度。',
   'ocr.cache.status': '已保存辨識模型 {size}',
   'ocr.cache.clear': '清除',
   'ocr.unavailable':
-    '這個瀏覽器不支援辨識掃描件所需的 WebAssembly SIMD，OCR 已關閉；一般 PDF 仍可轉換。',
+    '這個瀏覽器不支援辨識掃描檔所需的 WebAssembly SIMD，OCR 已關閉；一般 PDF 仍可轉換。',
 
   'content.label': '內容',
   'content.editable': '保留版面',
@@ -280,7 +278,7 @@ export const zhTW: Messages = {
   'progress.ocr-model-download': '正在準備辨識模型 {loaded} / {total}',
   'progress.ocr-model-init': '正在初始化辨識引擎',
   'progress.ocr-model-ready': '辨識引擎就緒',
-  'progress.ocr': '第 {page} 頁是掃描件，正在辨識文字…',
+  'progress.ocr': '第 {page} 頁是掃描檔，正在辨識文字…',
   'progress.analyzing': '正在分析版面…',
   'progress.writing-docx': '正在產生 Word 檔案…',
   'progress.writing-markdown': '正在產生 Markdown…',
@@ -345,10 +343,10 @@ export const zhTW: Messages = {
   'warning.no-text-found': '第 {page} 頁沒有擷取到任何文字',
 
   'meta.description':
-    'Local PDF：在瀏覽器裡把 PDF 轉成 Word、Markdown 和圖片，也把 Word、Markdown 和圖片轉成 PDF。不上傳、免費、開源，掃描件自動 OCR，支援中英日多語言。',
+    'Local PDF：在瀏覽器裡把 PDF 轉成 Word、Markdown 和圖片，也把 Word、Markdown 和圖片轉成 PDF。不上傳、免費、開源，掃描檔自動 OCR，支援中英日多語言。',
   'meta.suffix': '全部在瀏覽器裡完成：不上傳、無需註冊、免費開源。',
   'seo.how.title': '三步完成',
-  'seo.how.1': '把 PDF 拖進頁面，或按 Ctrl+V 貼上，或先試試示例檔案。',
+  'seo.how.1': '把 PDF 拖進頁面，或按 Ctrl+V 貼上，或先試試範例檔案。',
   'seo.how.2': '文字擷取、版面分析、掃描頁 OCR 全部在你的瀏覽器裡完成，檔案不會送到任何地方。',
   'seo.how.3': '下載 Word 或 Markdown；打開轉換報告，看看哪些頁面值得再核對一眼。',
   'seo.why.title': '為什麼要在本機轉換',
@@ -359,8 +357,8 @@ export const zhTW: Messages = {
   'seo.faq.a1': '是。MIT 授權開源，不用註冊帳號，檔案數量和大小都沒有限制，只受你電腦記憶體約束。',
   'seo.faq.q2': '會上傳我的檔案嗎？',
   'seo.faq.a2':
-    '不會。這裡沒有可以上傳的伺服器，頁面載入後離線也能用。只有第一次辨識掃描件時會下載 OCR 元件。',
-  'seo.faq.q3': '掃描件能轉嗎？',
+    '不會。這裡沒有可以上傳的伺服器，頁面載入後離線也能用。只有第一次辨識掃描檔時會下載 OCR 元件。',
+  'seo.faq.q3': '掃描檔能轉嗎？',
   'seo.faq.a3':
     '能。沒有文字層的頁面會用 PaddleOCR 在瀏覽器裡辨識，支援簡體中文、繁體中文、英文、日文等 50 多種語言。',
   'seo.faq.q4': 'Word 的還原度如何？',
@@ -368,17 +366,16 @@ export const zhTW: Messages = {
     '有文字層的 PDF 文字是精確的；段落、標題、清單、有線表格、圖片、頁首頁尾都會重建。字型不嵌入，所以換行位置可能變化；轉換報告會標出把握不高的頁面。',
   'seo.faq.q5': '哪些瀏覽器可以用？',
   'seo.faq.a5':
-    '電腦上近期版本的 Chrome、Edge、Firefox 和 Safari 16.4 以上。手機能轉小檔案，大的掃描件容易因記憶體不足失敗。',
+    '電腦上近期版本的 Chrome、Edge、Firefox 和 Safari 16.4 以上。手機能轉小檔案，大的掃描檔容易因記憶體不足失敗。',
 
   'footer.license': 'MIT 授權',
-  'footer.hint': '辨識結果一定有誤差，重要檔案請核對。',
 
   'compat.unsupported.title': '這個瀏覽器無法執行本工具',
   'compat.unsupported.body':
     '轉換需要 Web Worker、WebAssembly 和 OffscreenCanvas，目前的瀏覽器缺少其中一項。請改用最近版本的 Chrome、Edge、Firefox 或 Safari（16.4 以上）。',
   'compat.mobile.title': '建議在電腦上使用',
   'compat.mobile.body':
-    '手機瀏覽器的記憶體和 WebAssembly 支援有限，轉換大檔案或掃描件時容易失敗或被系統中斷。把連結傳到電腦上開啟，體驗會好很多。',
+    '手機瀏覽器的記憶體和 WebAssembly 支援有限，轉換大檔案或掃描檔時容易失敗或被系統中斷。把連結傳到電腦上開啟，體驗會好很多。',
   'compat.mobile.copy': '複製本頁連結',
   'compat.mobile.copied': '已複製',
   'compat.mobile.continue': '仍要在手機上試試（僅建議小檔案）',
@@ -448,7 +445,7 @@ export const zhTW: Messages = {
   'drop.folder': '選擇資料夾',
   'drop.folder.long': '也可以選擇整個資料夾',
   'compat.mobile.banner':
-    '手機瀏覽器記憶體有限，轉換大檔案或掃描件可能失敗；可以的話建議在電腦上使用。',
+    '手機瀏覽器記憶體有限，轉換大檔案或掃描檔可能失敗；可以的話建議在電腦上使用。',
   'compose.itemFailed': '第 {index} 張圖片（{name}）讀不出來，請移除它或換成 PNG / JPG 後重試。',
   'img.settings': '處理設定',
   'img.count.one': '已選 1 張圖片',
@@ -487,7 +484,7 @@ export const zhTW: Messages = {
   'img.fit.cover': '裁切填滿',
   'img.fit.contain': '完整放入',
   'img.fit.cover.hint': '等比縮放到蓋滿這個尺寸，置中裁掉多出來的部分。',
-  'img.fit.contain.hint': '等比縮放後完整放進這個尺寸，空出來的地方透明或填入底色。',
+  'img.fit.contain.hint': '等比縮放後完整放進這個尺寸，空出來的地方保持透明（JPG 填入白底）。',
   'img.dpi.label': 'DPI',
   'img.dpi.none': '不設定',
   'img.dpi.hint': 'DPI 只是列印尺寸標記，不改變像素；JPG 和 PNG 有效，WebP 不支援。',
@@ -534,10 +531,10 @@ export const zhTW: Messages = {
   'features.shrink.body':
     'JPG、WebP 調畫質，PNG 減色並保留透明；壓不小就保留原圖，還能壓到指定大小。',
   'features.batch.title': '批次處理，一鍵打包',
-  'features.batch.body':
-    '一次拖進幾百張或整個資料夾，統一格式、尺寸和畫質，結果依原目錄打成一個 zip。',
+  'features.batch.body': '一次拖進幾百張或整個資料夾，自動批次處理，結果依原目錄打成一個 zip。',
   'seo.how.image.1': '把圖片或整個資料夾拖進頁面，也可以按 Ctrl+V 貼上截圖。',
-  'seo.how.image.2': '選好格式、畫質和尺寸後開始處理；解碼、縮放、壓縮全部在你的瀏覽器裡完成。',
+  'seo.how.image.2':
+    '圖片拖進來就會依目前設定自動處理，改了設定也會自動重做；解碼、縮放、壓縮全部在你的瀏覽器裡完成。',
   'seo.how.image.3': '點縮圖對比原圖和結果，滿意後單張下載，或一鍵打包成 zip。',
   'seo.why.image':
     '多數線上壓圖工具要把圖片上傳到伺服器。Local PDF 的圖片工具在瀏覽器裡執行：證件照、截圖、相簿照片都不會離開你的電腦，你可以在網路面板裡親自確認。',
@@ -546,7 +543,7 @@ export const zhTW: Messages = {
     '不會。壓縮、轉換、縮放都在瀏覽器裡完成，沒有任何上傳介面，頁面載入後斷網也能用。',
   'seo.faq.image.q2': 'PNG 的透明背景會保留嗎？',
   'seo.faq.image.a2':
-    '會。輸出 PNG 或 WebP 時透明保留；JPG 不支援透明，透明部分會填入你選的顏色（預設白色）。',
+    '會。輸出 PNG 或 WebP 時透明保留；JPG 不支援透明，透明部分預設填白，在「圖片格式轉換」裡可自選底色。',
   'seo.faq.image.q3': '為什麼有的圖片顯示「保留原圖」？',
   'seo.faq.image.a3':
     '重新壓縮後如果不比原圖小（常見於已經最佳化過的圖片），就直接給你原檔案，保證不會越壓越大。想進一步縮小，可以縮小尺寸、降低畫質，或改存 WebP / JPG。',
@@ -573,4 +570,21 @@ export const zhTW: Messages = {
   'compose.pageSize.fit.hint': '每頁和圖片一樣大，不留白邊，適合截圖和長圖。',
   'compose.pageSize.a4.hint': '每頁都是 A4，圖片等比縮放後置中；橫圖自動橫放。',
   'compose.pageSize.letter.hint': '每頁都是 Letter，圖片等比縮放後置中；橫圖自動橫放。',
+  'job.reconvert': '依目前設定重轉',
+  'job.remove.named': '移除 {name}',
+  'job.retry.named': '重試 {name}',
+  'compose.moveLeft.named': '將第 {index} 張（{name}）前移',
+  'compose.moveRight.named': '將第 {index} 張（{name}）後移',
+  'compose.rotate.named': '將第 {index} 張（{name}）旋轉 90°',
+  'compose.remove.named': '移除第 {index} 張（{name}）',
+  'topdf.assetsCount.one': '已載入 1 張引用圖片，轉換 .md 時會自動嵌入',
+  'topdf.assetsCount.other': '已載入 {count} 張引用圖片，轉換 .md 時會自動嵌入',
+  'topdf.assetsClear': '清除圖片',
+  'img.fit.label': '縮放方式',
+  'img.summary.doneSimple': '已完成 {count} 張（共 {size}）',
+  'img.summary.failed.one': '1 張失敗',
+  'img.summary.failed.other': '{count} 張失敗',
+  'img.summary.skipped.one': '1 張已略過',
+  'img.summary.skipped.other': '{count} 張已略過',
+  'compat.mobile.copyFailed': '未能自動複製，請長按上方連結手動複製',
 };

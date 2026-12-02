@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { MouseEvent, ReactElement } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
@@ -31,7 +32,7 @@ const GROUP_LABEL: Record<ToolGroup, MessageKey> = {
  * 九个工具分三组摆在顶栏下面："从 PDF 转出"、"转成 PDF"、"图片工具"，每组三个。
  * 是真正的链接（有 href，能中键打开），普通点击走站内切换不刷新页面。
  */
-export function ToolNav({
+export const ToolNav = memo(function ToolNav({
   active,
   activity,
   onSelect,
@@ -98,7 +99,7 @@ export function ToolNav({
       ))}
     </nav>
   );
-}
+});
 
 const ICONS: Record<Kind, ReactElement> = {
   word: (

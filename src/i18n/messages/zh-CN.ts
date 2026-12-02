@@ -4,7 +4,6 @@
  */
 export const zhCN = {
   'app.title': 'Local PDF',
-  'app.feature': 'PDF 转 Word / Markdown',
   'app.tagline': '你的 PDF 不出本机：转换全部在浏览器里完成，不上传。',
   'app.badgeLocal': '本地转换',
   'app.badgeLocalTitle': '没有任何上传接口，断网也能用',
@@ -146,7 +145,6 @@ export const zhCN = {
   'compose.done': '已生成 {pages} 页 PDF（{size}）',
   'compose.download': '下载 PDF',
   'compose.failed': '生成失败：{detail}',
-  'compose.stale': '图片或设置改过了，需要重新生成。',
   'compose.cancel': '取消',
   'topdf.queued': '排队中',
   'topdf.stage.render': '正在排版',
@@ -373,7 +371,6 @@ export const zhCN = {
     '电脑上近期版本的 Chrome、Edge、Firefox 和 Safari 16.4 以上。手机能转小文件，大的扫描件容易因内存不足失败。',
 
   'footer.license': 'MIT 许可',
-  'footer.hint': '识别结果一定有误差，重要文件请核对。',
 
   'compat.unsupported.title': '这个浏览器无法运行本工具',
   'compat.unsupported.body':
@@ -489,7 +486,7 @@ export const zhCN = {
   'img.fit.cover': '裁切填满',
   'img.fit.contain': '完整放入',
   'img.fit.cover.hint': '等比缩放到盖满这个尺寸，居中裁掉多出来的部分。',
-  'img.fit.contain.hint': '等比缩放后完整放进这个尺寸，空出来的地方透明或填充底色。',
+  'img.fit.contain.hint': '等比缩放后完整放进这个尺寸，空出来的地方保持透明（JPG 填充白底）。',
   'img.dpi.label': 'DPI',
   'img.dpi.none': '不设置',
   'img.dpi.hint': 'DPI 只是打印尺寸标记，不改变像素；JPG 和 PNG 有效，WebP 不支持。',
@@ -536,10 +533,10 @@ export const zhCN = {
   'features.shrink.body':
     'JPG、WebP 调画质，PNG 减色并保留透明；压不小就保留原图，还能压到指定大小。',
   'features.batch.title': '批量处理，一键打包',
-  'features.batch.body':
-    '一次拖进几百张或整个文件夹，统一格式、尺寸和画质，结果按原目录打成一个 zip。',
+  'features.batch.body': '一次拖进几百张或整个文件夹，自动批量处理，结果按原目录打成一个 zip。',
   'seo.how.image.1': '把图片或整个文件夹拖进页面，也可以按 Ctrl+V 粘贴截图。',
-  'seo.how.image.2': '选好格式、画质和尺寸后开始处理；解码、缩放、压缩全部在你的浏览器里完成。',
+  'seo.how.image.2':
+    '图片拖进来就会按当前设置自动处理，改了设置也会自动重做；解码、缩放、压缩全部在你的浏览器里完成。',
   'seo.how.image.3': '点缩略图对比原图和结果，满意后单张下载，或一键打包成 zip。',
   'seo.why.image':
     '多数在线压图工具要把图片上传到服务器。Local PDF 的图片工具在浏览器里运行：证件照、截图、相册照片都不会离开你的电脑，你可以在网络面板里亲自确认。',
@@ -548,7 +545,7 @@ export const zhCN = {
     '不会。压缩、转换、缩放都在浏览器里完成，没有任何上传接口，页面加载后断网也能用。',
   'seo.faq.image.q2': 'PNG 的透明背景会保留吗？',
   'seo.faq.image.a2':
-    '会。输出 PNG 或 WebP 时透明保留；JPG 不支持透明，透明部分会填充你选的颜色（默认白色）。',
+    '会。输出 PNG 或 WebP 时透明保留；JPG 不支持透明，透明部分默认填白，在「图片格式转换」里可自选底色。',
   'seo.faq.image.q3': '为什么有的图片显示“保留原图”？',
   'seo.faq.image.a3':
     '重新压缩后如果不比原图小（常见于已经优化过的图片），就直接给你原文件，保证不会越压越大。想进一步减小，可以缩小尺寸、降低画质，或改存 WebP / JPG。',
@@ -575,6 +572,23 @@ export const zhCN = {
   'compose.pageSize.fit.hint': '每页和图片一样大，不留白边，适合截图和长图。',
   'compose.pageSize.a4.hint': '每页都是 A4，图片等比缩放后居中；横图自动横放。',
   'compose.pageSize.letter.hint': '每页都是 Letter，图片等比缩放后居中；横图自动横放。',
+  'job.reconvert': '按当前设置重转',
+  'job.remove.named': '移除 {name}',
+  'job.retry.named': '重试 {name}',
+  'compose.moveLeft.named': '将第 {index} 张（{name}）前移',
+  'compose.moveRight.named': '将第 {index} 张（{name}）后移',
+  'compose.rotate.named': '将第 {index} 张（{name}）旋转 90°',
+  'compose.remove.named': '移除第 {index} 张（{name}）',
+  'topdf.assetsCount.one': '已载入 1 张引用图片，转换 .md 时会自动嵌入',
+  'topdf.assetsCount.other': '已载入 {count} 张引用图片，转换 .md 时会自动嵌入',
+  'topdf.assetsClear': '清除图片',
+  'img.fit.label': '缩放方式',
+  'img.summary.doneSimple': '已完成 {count} 张（共 {size}）',
+  'img.summary.failed.one': '1 张失败',
+  'img.summary.failed.other': '{count} 张失败',
+  'img.summary.skipped.one': '1 张已跳过',
+  'img.summary.skipped.other': '{count} 张已跳过',
+  'compat.mobile.copyFailed': '未能自动复制，请长按上方链接手动复制',
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

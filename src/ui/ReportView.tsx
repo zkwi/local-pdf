@@ -2,6 +2,7 @@ import type { ConversionReport } from '../core/contracts/report.ts';
 import { useI18n } from '../i18n/index.tsx';
 
 interface ReportViewProps {
+  readonly id?: string;
   readonly report: ConversionReport;
   /** 图片模式：没有文字、表格这些统计，只看页数、用时和提示 */
   readonly imagesOnly?: boolean;
@@ -15,7 +16,7 @@ function confidenceClass(value: number): string {
   return 'pill pill--bad';
 }
 
-export function ReportView({ report, imagesOnly = false, feedbackHref }: ReportViewProps) {
+export function ReportView({ id, report, imagesOnly = false, feedbackHref }: ReportViewProps) {
   const { t, warningText } = useI18n();
   const pageWarnings = report.pages.flatMap((p) => p.warnings);
   // 少见的提示排前面：几百条"旋转文字"不该把唯一一条"图片超限"挤到看不见的地方
@@ -32,7 +33,7 @@ export function ReportView({ report, imagesOnly = false, feedbackHref }: ReportV
   const ocrPages = report.pages.filter((p) => p.ocrApplied).length;
 
   return (
-    <div className="report">
+    <div className="report" id={id}>
       <div className="report__stats">
         <Stat label={t('report.pages')} value={String(report.pageCount)} />
         {!imagesOnly && (

@@ -2,7 +2,6 @@ import type { Messages } from './zh-CN.ts';
 
 export const ja: Messages = {
   'app.title': 'Local PDF',
-  'app.feature': 'PDF → Word / Markdown',
   'app.tagline': 'PDF は端末から出ません。変換はすべてブラウザ内で行われ、アップロードはしません。',
   'app.badgeLocal': 'ローカル変換',
   'app.badgeLocalTitle': 'アップロード機能はありません。オフラインでも使えます',
@@ -41,7 +40,7 @@ export const ja: Messages = {
   'feedback.report': 'この問題を報告',
   'feedback.quality': '結果がおかしい？報告する',
   'feedback.hint':
-    'GitHub の報告フォームを開きます。バージョン、ブラウザー、エラー情報は自動で入りますが、ファイルは含まれません。',
+    'GitHub の報告フォームを開きます。バージョン、ブラウザ、エラー情報は自動で入りますが、ファイルは含まれません。',
 
   'output.label': '変換先',
   'output.docx': 'Word',
@@ -154,7 +153,6 @@ export const ja: Messages = {
   'compose.done': '{pages} ページの PDF を作成しました（{size}）',
   'compose.download': 'PDF をダウンロード',
   'compose.failed': '作成に失敗しました：{detail}',
-  'compose.stale': '画像か設定が変わりました。もう一度作成してください。',
   'compose.cancel': 'キャンセル',
   'topdf.queued': '順番待ち',
   'topdf.stage.render': 'レイアウト中',
@@ -402,7 +400,6 @@ export const ja: Messages = {
     'パソコンの最新の Chrome、Edge、Firefox、Safari 16.4 以降。スマートフォンでも小さなファイルは変換できますが、大きなスキャンはメモリ不足で失敗することがあります。',
 
   'footer.license': 'MIT ライセンス',
-  'footer.hint': '認識には必ず誤差があります。重要な文書は確認してください。',
 
   'compat.unsupported.title': 'このブラウザでは動作しません',
   'compat.unsupported.body':
@@ -486,11 +483,11 @@ export const ja: Messages = {
     '長辺・幅・高さ・パーセントで縦横比を保って縮小、正確なサイズへの切り抜きもできます。',
   'drop.title.imageTools': '画像またはフォルダーをここにドロップ、またはクリックして選択',
   'drop.hint.imageTools':
-    'JPG・PNG・WebP・GIF・BMP・AVIF・SVG に対応\u00a0· 何枚でもまとめて選べます\u00a0· 画像はこのコンピューターから出ません',
+    'JPG・PNG・WebP・GIF・BMP・AVIF・SVG に対応\u00a0· 何枚でもまとめて選べます\u00a0· 画像はこのパソコンから出ません',
   'drop.folder': 'フォルダーを選択',
   'drop.folder.long': 'フォルダーごと選ぶこともできます',
   'compat.mobile.banner':
-    'スマートフォンのブラウザーはメモリが少なく、大きなファイルやスキャンの変換に失敗することがあります。できればパソコンでご利用ください。',
+    'スマートフォンのブラウザはメモリが少なく、大きなファイルやスキャンの変換に失敗することがあります。できればパソコンでご利用ください。',
   'compose.itemFailed':
     '{index} 枚目の画像（{name}）を読み込めませんでした。削除するか PNG / JPG に変換してから再試行してください。',
   'img.settings': '処理の設定',
@@ -542,7 +539,7 @@ export const ja: Messages = {
   'img.fit.cover.hint':
     '縦横比を保ってこのサイズを覆うように拡大縮小し、はみ出た部分を中央基準で切り取ります。',
   'img.fit.contain.hint':
-    '縦横比を保ってこのサイズに収め、余白は透明のままか背景色で塗りつぶします。',
+    '縦横比を保ってこのサイズに収めます。余白は透明のままになります（JPG は白で塗りつぶします）。',
   'img.dpi.label': 'DPI',
   'img.dpi.none': '設定しない',
   'img.dpi.hint':
@@ -567,9 +564,9 @@ export const ja: Messages = {
   'img.error.animated':
     'アニメーション画像には未対応のためスキップしました（最初のフレームしか残らないため）',
   'img.error.heic':
-    'このブラウザーは HEIC を読み込めません。Safari でこのページを開くか、iPhone の 設定 › カメラ › フォーマット で「互換性優先」を選んでください',
+    'このブラウザは HEIC を読み込めません。Safari でこのページを開くか、iPhone の 設定 › カメラ › フォーマット で「互換性優先」を選んでください',
   'img.error.decode':
-    'このブラウザーではこの {format} 画像を読み込めません。ファイルが壊れている可能性があります',
+    'このブラウザではこの {format} 画像を読み込めません。ファイルが壊れている可能性があります',
   'img.error.memory':
     'メモリ不足でこの画像を処理できませんでした。ほかのタブを閉じて再試行してください',
   'img.error.encode': '画像を作成できませんでした',
@@ -595,21 +592,21 @@ export const ja: Messages = {
     'JPG・WebP は画質を調整し、PNG は透過を保ったまま減色。小さくならなければ元の画像を残し、指定サイズ以下にもできます。',
   'features.batch.title': 'まとめて処理、まとめて保存',
   'features.batch.body':
-    '数百枚やフォルダーごとドロップして形式・サイズ・画質をそろえ、元のフォルダー構成のまま 1 つの zip にします。',
+    '数百枚やフォルダーごとドロップして自動でまとめて処理し、元のフォルダー構成のまま 1 つの zip にします。',
   'seo.how.image.1':
     '画像やフォルダーごとページにドロップするか、Ctrl+V でスクリーンショットを貼り付けます。',
   'seo.how.image.2':
-    '形式・画質・サイズを選んで開始します。デコード・縮小・圧縮はすべてブラウザー内で行われます。',
+    '画像をドロップすると現在の設定で自動的に処理が始まり、設定を変えると自動でやり直します。デコード・縮小・圧縮はすべてブラウザ内で行われます。',
   'seo.how.image.3':
     'サムネイルをクリックして元の画像と比較し、1 枚ずつ、またはまとめて zip でダウンロードします。',
   'seo.why.image':
-    '多くのオンライン画像圧縮ツールは画像をサーバーにアップロードします。Local PDF の画像ツールはブラウザー内で動くので、証明写真もスクリーンショットもカメラロールの写真もこのコンピューターから出ません。ネットワークパネルで確かめられます。',
+    '多くのオンライン画像圧縮ツールは画像をサーバーにアップロードします。Local PDF の画像ツールはブラウザ内で動くので、証明写真もスクリーンショットもカメラロールの写真もこのパソコンから出ません。ネットワークパネルで確かめられます。',
   'seo.faq.image.q1': '画像はアップロードされますか？',
   'seo.faq.image.a1':
-    'いいえ。圧縮・変換・サイズ変更はすべてブラウザー内で行われます。アップロード先はなく、読み込み後はオフラインでも使えます。',
+    'いいえ。圧縮・変換・サイズ変更はすべてブラウザ内で行われます。アップロード先はなく、読み込み後はオフラインでも使えます。',
   'seo.faq.image.q2': 'PNG の透過は保たれますか？',
   'seo.faq.image.a2':
-    'はい。PNG と WebP で出力すれば透過は残ります。JPG は透過を持てないため、透明部分は選んだ色（既定は白）になります。',
+    'はい。PNG と WebP で出力すれば透過は残ります。JPG は透過を持てないため、透明部分は既定で白になります（「画像の形式を変換」では色を選べます）。',
   'seo.faq.image.q3': '「元のまま」と表示される画像があるのはなぜですか？',
   'seo.faq.image.a3':
     '再圧縮しても小さくならない場合（最適化済みの画像によくあります）は元のファイルをそのまま返すので、大きくなることはありません。さらに小さくしたいときは寸法や画質を下げるか、WebP / JPG で保存してください。',
@@ -639,4 +636,22 @@ export const ja: Messages = {
     'すべて A4 ページにし、画像は縦横比を保って中央に配置します。横長の画像はページを横向きにします。',
   'compose.pageSize.letter.hint':
     'すべて Letter ページにし、画像は縦横比を保って中央に配置します。横長の画像はページを横向きにします。',
+  'job.reconvert': '現在の設定で再変換',
+  'job.remove.named': '{name} を削除',
+  'job.retry.named': '{name} を再試行',
+  'compose.moveLeft.named': '{index} 枚目（{name}）を前へ移動',
+  'compose.moveRight.named': '{index} 枚目（{name}）を後ろへ移動',
+  'compose.rotate.named': '{index} 枚目（{name}）を 90° 回転',
+  'compose.remove.named': '{index} 枚目（{name}）を削除',
+  'topdf.assetsCount.one': '参照画像を 1 件読み込み済み（.md 変換時に埋め込みます）',
+  'topdf.assetsCount.other': '参照画像を {count} 件読み込み済み（.md 変換時に埋め込みます）',
+  'topdf.assetsClear': '画像をクリア',
+  'img.fit.label': 'フィット方法',
+  'img.summary.doneSimple': '{count} 枚完了（合計 {size}）',
+  'img.summary.failed.one': '1 枚失敗',
+  'img.summary.failed.other': '{count} 枚失敗',
+  'img.summary.skipped.one': '1 枚スキップ',
+  'img.summary.skipped.other': '{count} 枚スキップ',
+  'compat.mobile.copyFailed':
+    '自動でコピーできませんでした。上のリンクを選択してコピーしてください',
 };

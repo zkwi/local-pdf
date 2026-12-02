@@ -13,6 +13,21 @@ const FONT_SIZES = ['10', '11', '12'] as const;
 type FontSize = (typeof FONT_SIZES)[number];
 export const CJK_CHOICES: readonly CjkChoice[] = ['auto', 'zh-CN', 'zh-TW', 'ja', 'ko'];
 
+/** 只检查当前工具实际暴露的字段，避免 Markdown 纸张/字号点亮 Word 页红点 */
+export function isDocOptionsDefault(
+  source: DocSource,
+  options: DocPdfOptions,
+  cjk: CjkChoice,
+): boolean {
+  if (cjk !== 'auto') return false;
+  if (source === 'word') return true;
+  return (
+    options.pageSize === DEFAULT_DOC_OPTIONS.pageSize &&
+    options.margin === DEFAULT_DOC_OPTIONS.margin &&
+    options.fontSize === DEFAULT_DOC_OPTIONS.fontSize
+  );
+}
+
 interface DocOptionsPanelProps {
   readonly id: string;
   readonly source: DocSource;
@@ -35,10 +50,7 @@ export function DocOptionsPanel({
   const set = <K extends keyof DocPdfOptions>(key: K, value: DocPdfOptions[K]): void => {
     onChange({ ...options, [key]: value });
   };
-  const isDefault =
-    cjk === 'auto' &&
-    JSON.stringify({ ...options, cjk: DEFAULT_DOC_OPTIONS.cjk }) ===
-      JSON.stringify(DEFAULT_DOC_OPTIONS);
+  const isDefault = isDocOptionsDefault(source, options, cjk);
 
   return (
     <div className="advanced" id={id}>
@@ -109,7 +121,7 @@ export function DocOptionsPanel({
             type="button"
             className="link advanced__reset"
             onClick={() => {
-              onChange(DEFAULT_DOC_OPTIONS);
+              if (source === 'markdown') onChange(DEFAULT_DOC_OPTIONS);
               onCjkChange('auto');
             }}
           >

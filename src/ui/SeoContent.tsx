@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react';
 import type { CSSProperties } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
@@ -8,53 +9,68 @@ const FAQ_COUNT = 6;
 const STEP_COUNT = 3;
 const SITE_URL = 'https://localpdfconverter.com/';
 
+interface SeoContentProps {
+  readonly group: ToolGroup;
+  readonly slug: string;
+  readonly description: string;
+}
+
 /**
  * 工具下方给搜索引擎和第一次来的访客看的正文：怎么用、为什么本地、常见问题，
- * 外加 schema.org 的 WebApplication + FAQPage 结构化数据（跟随当前语言）。
- * index.html 里有一份英文静态版给不跑 JS 的爬虫，tests/seo.test.ts 保证两边 FAQ 一致。
+ * 外加 schema.org 的 WebApplication + FAQPage 结构化数据（跟随当前工具与语言）。
+ * index.html 及 prerender 生成的各工具静态页有一份英文静态版给不跑 JS 的爬虫。
  */
-export function SeoContent({ group }: { readonly group: ToolGroup }) {
+export const SeoContent = memo(function SeoContent({ group, slug, description }: SeoContentProps) {
   const { t, locale } = useI18n();
   // 图片工具有自己的一套问答；PDF 两个方向共用一套
-  const faqPrefix = group === 'image' ? 'seo.faq.image.' : 'seo.faq.';
-  const faq = Array.from({ length: FAQ_COUNT }, (_, i) => ({
-    q: t(`${faqPrefix}q${i + 1}` as MessageKey),
-    a: t(`${faqPrefix}a${i + 1}` as MessageKey),
-  }));
-  // 三步说明按工具组分三套：转成 PDF 的页面不该再说"把 PDF 拖进来"
-  const prefix = { 'from-pdf': 'seo.how', 'to-pdf': 'seo.how.topdf', image: 'seo.how.image' }[
-    group
-  ];
-  const steps = Array.from({ length: STEP_COUNT }, (_, i) => t(`${prefix}.${i + 1}` as MessageKey));
+  const faq = useMemo(() => {
+    const faqPrefix = group === 'image' ? 'seo.faq.image.' : 'seo.faq.';
+    return Array.from({ length: FAQ_COUNT }, (_, i) => ({
+      q: t(`${faqPrefix}q${i + 1}` as MessageKey),
+      a: t(`${faqPrefix}a${i + 1}` as MessageKey),
+    }));
+  }, [group, t]);
 
-  const jsonLd = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'WebApplication',
-        name: 'Local PDF',
-        url: SITE_URL,
-        applicationCategory: 'UtilitiesApplication',
-        operatingSystem: 'Any',
-        browserRequirements: 'Requires JavaScript and WebAssembly',
-        description: t('meta.description'),
-        inLanguage: locale,
-        isAccessibleForFree: true,
-        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
-        license: 'https://opensource.org/licenses/MIT',
-        softwareVersion: SITE.version,
-        sameAs: SITE.repo,
-      },
-      {
-        '@type': 'FAQPage',
-        mainEntity: faq.map((f) => ({
-          '@type': 'Question',
-          name: f.q,
-          acceptedAnswer: { '@type': 'Answer', text: f.a },
-        })),
-      },
-    ],
-  };
+  // 三步说明按工具组分三套：转成 PDF 的页面不该再说"把 PDF 拖进来"
+  const steps = useMemo(() => {
+    const prefix = { 'from-pdf': 'seo.how', 'to-pdf': 'seo.how.topdf', image: 'seo.how.image' }[
+      group
+    ];
+    return Array.from({ length: STEP_COUNT }, (_, i) => t(`${prefix}.${i + 1}` as MessageKey));
+  }, [group, t]);
+
+  const jsonLdHtml = useMemo(() => {
+    const url = slug === '' ? SITE_URL : `${SITE_URL}${slug}`;
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'WebApplication',
+          name: 'Local PDF',
+          url,
+          applicationCategory: 'UtilitiesApplication',
+          operatingSystem: 'Any',
+          browserRequirements: 'Requires JavaScript and WebAssembly',
+          description,
+          inLanguage: locale,
+          isAccessibleForFree: true,
+          offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+          license: 'https://opensource.org/licenses/MIT',
+          softwareVersion: SITE.version,
+          sameAs: SITE.repo,
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: faq.map((f) => ({
+            '@type': 'Question',
+            name: f.q,
+            acceptedAnswer: { '@type': 'Answer', text: f.a },
+          })),
+        },
+      ],
+    };
+    return JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+  }, [description, faq, locale, slug]);
 
   return (
     <div className="content reveal" style={{ '--i': 4 } as CSSProperties}>
@@ -89,10 +105,7 @@ export function SeoContent({ group }: { readonly group: ToolGroup }) {
         </div>
       </section>
 
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
-      />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml }} />
     </div>
   );
-}
+});

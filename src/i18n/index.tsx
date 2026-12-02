@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { ReactNode } from 'react';
 import type { ConversionWarning } from '../core/contracts/layout.ts';
 import type { Locale } from '../core/contracts/options.ts';
@@ -8,15 +16,9 @@ import type {
   MessageParams,
 } from '../core/contracts/report.ts';
 import type { WorkerError } from '../worker/protocol.ts';
-import { en } from './messages/en.ts';
-import { ja } from './messages/ja.ts';
-import { zhCN } from './messages/zh-CN.ts';
 import type { MessageKey, Messages } from './messages/zh-CN.ts';
-import { zhTW } from './messages/zh-TW.ts';
 
-export type { Locale, MessageKey };
-
-const MESSAGES: Record<Locale, Messages> = { 'zh-CN': zhCN, 'zh-TW': zhTW, en, ja };
+export type { Locale, MessageKey, Messages };
 
 export const LOCALES: readonly { readonly value: Locale; readonly label: string }[] = [
   { value: 'zh-CN', label: '简体中文' },
@@ -25,12 +27,42 @@ export const LOCALES: readonly { readonly value: Locale; readonly label: string 
   { value: 'ja', label: '日本語' },
 ];
 
+const LOCALE_SET = new Set<string>(LOCALES.map((l) => l.value));
+
+const LOADERS: Record<Locale, () => Promise<Messages>> = {
+  'zh-CN': () => import('./messages/zh-CN.ts').then((m) => m.zhCN),
+  'zh-TW': () => import('./messages/zh-TW.ts').then((m) => m.zhTW),
+  en: () => import('./messages/en.ts').then((m) => m.en),
+  ja: () => import('./messages/ja.ts').then((m) => m.ja),
+};
+
+const cache = new Map<Locale, Messages>();
+const inflight = new Map<Locale, Promise<Messages>>();
+
+/** 按需加载单个语言包：首屏只下当前这一份，切语言时再下对应那份 */
+export function loadLocale(locale: Locale): Promise<Messages> {
+  const cached = cache.get(locale);
+  if (cached !== undefined) return Promise.resolve(cached);
+  const pending = inflight.get(locale);
+  if (pending !== undefined) return pending;
+  const promise = LOADERS[locale]()
+    .then((messages) => {
+      cache.set(locale, messages);
+      return messages;
+    })
+    .finally(() => {
+      inflight.delete(locale);
+    });
+  inflight.set(locale, promise);
+  return promise;
+}
+
 const STORAGE_KEY = 'local-pdf.locale';
 /** 每种语言有自己的 URL（?lang=），搜索引擎才能分别收录；hreflang 在 index.html 里 */
 const LANG_PARAM = 'lang';
 
 function isLocale(value: string | null): value is Locale {
-  return value !== null && value in MESSAGES;
+  return value !== null && LOCALE_SET.has(value);
 }
 
 function localeFromUrl(): Locale | null {
@@ -111,24 +143,37 @@ export interface I18n {
 
 const I18nContext = createContext<I18n | null>(null);
 
-function setHeadTag(
-  selector: string,
-  create: () => HTMLElement,
-  apply: (el: HTMLElement) => void,
-): void {
-  let el = document.head.querySelector<HTMLElement>(selector);
-  if (el === null) {
-    el = create();
-    document.head.append(el);
-  }
-  apply(el);
+interface I18nProviderProps {
+  readonly children: ReactNode;
+  readonly initialLocale?: Locale;
+  readonly initialMessages?: Messages;
 }
 
-export function I18nProvider({ children }: { readonly children: ReactNode }) {
-  const [locale, setLocaleState] = useState<Locale>(() => detectLocale());
+export function I18nProvider({ children, initialLocale, initialMessages }: I18nProviderProps) {
+  const [state, setState] = useState<{
+    readonly locale: Locale;
+    readonly messages: Messages | null;
+  }>(() => {
+    const detected = initialLocale ?? detectLocale();
+    if (initialMessages !== undefined) cache.set(detected, initialMessages);
+    return { locale: detected, messages: initialMessages ?? cache.get(detected) ?? null };
+  });
+  const requestSeq = useRef(0);
+
+  // 未预加载（例如测试中直接挂载）时自动拉取当前语言包
+  useEffect(() => {
+    if (state.messages !== null) return;
+    let alive = true;
+    const target = state.locale;
+    void loadLocale(target).then((messages) => {
+      if (alive) setState((prev) => (prev.locale === target ? { locale: target, messages } : prev));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [state.locale, state.messages]);
 
   const setLocale = useCallback((next: Locale) => {
-    setLocaleState(next);
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
@@ -138,12 +183,22 @@ export function I18nProvider({ children }: { readonly children: ReactNode }) {
     const url = new URL(location.href);
     url.searchParams.set(LANG_PARAM, next);
     history.replaceState(null, '', url);
+
+    const cached = cache.get(next);
+    const req = ++requestSeq.current;
+    if (cached !== undefined) {
+      setState({ locale: next, messages: cached });
+      return;
+    }
+    void loadLocale(next).then((messages) => {
+      if (requestSeq.current === req) setState({ locale: next, messages });
+    });
   }, []);
 
+  const { locale, messages } = state;
   const value = useMemo<I18n>(() => {
-    const messages = MESSAGES[locale];
     const t = (key: MessageKey, params?: MessageParams): string =>
-      interpolate(messages[key] ?? zhCN[key] ?? key, params);
+      interpolate(messages?.[key] ?? key, params);
     const tn = (key: string, count: number, params?: MessageParams): string =>
       t(`${key}.${count === 1 ? 'one' : 'other'}` as MessageKey, { count, ...params });
     return {
@@ -163,17 +218,12 @@ export function I18nProvider({ children }: { readonly children: ReactNode }) {
           ? t('error.read-file')
           : t(`error.${e.code}` as MessageKey, { detail: e.detail ?? '' }),
     };
-  }, [locale, setLocale]);
+  }, [locale, messages, setLocale]);
 
-  // 这里只管纯语言状态；当前工具对应的标题和 canonical 由 App 同步。
+  // 这里只同步 html lang；meta description、og:locale 和 canonical 统一由 App 按当前工具同步。
   useEffect(() => {
     document.documentElement.lang = locale;
-    setHeadTag(
-      'meta[name="description"]',
-      () => Object.assign(document.createElement('meta'), { name: 'description' }),
-      (el) => el.setAttribute('content', value.t('meta.description')),
-    );
-  }, [locale, value]);
+  }, [locale]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

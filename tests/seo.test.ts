@@ -48,8 +48,11 @@ describe('index.html 的静态 SEO 内容', () => {
     expect(html).toContain('property="og:image:alt"');
   });
 
-  it('meta description 与英文文案表一致', () => {
+  it('meta description 与英文文案表一致，且声明深浅色 theme-color', () => {
     expect(html).toContain(`content="${en['meta.description']}"`);
+    expect(html).toContain('name="theme-color"');
+    expect(html).toContain('media="(prefers-color-scheme: light)"');
+    expect(html).toContain('media="(prefers-color-scheme: dark)"');
   });
 });
 

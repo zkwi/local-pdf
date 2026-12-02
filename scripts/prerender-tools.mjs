@@ -1,7 +1,8 @@
 /**
  * 构建后为每个工具页生成自己的静态 HTML：dist/word-to-pdf.html 等。
  * 单页应用只有一份 index.html，不跑 JS 的爬虫在 /word-to-pdf 看到的还是首页的标题和描述。
- * 这里把标题、描述、canonical、hreflang、Open Graph、首屏 h1 和启动脚本里的多语言标题换成对应工具的。
+ * 这里把标题、描述、canonical、hreflang、Open Graph、首屏 h1、卖点/三步/Why/FAQ 正文和启动脚本里的多语言标题
+ * 都按对应工具（及工具组）替换，避免无 JS 静态页和 React 激活后的文案矛盾。
  * Cloudflare 静态资源默认把 /word-to-pdf 映射到 word-to-pdf.html，其他静态托管大多同理；
  * 映射不上的托管仍然回落到 index.html，应用照常工作。
  * 另外复制一份 index.html 作为 404.html：Cloudflare 对未知路径返回 404 状态时用它，应用照常加载。
@@ -27,6 +28,44 @@ export const TOOL_SLUGS = [
   'resize-images',
 ];
 
+/** 每个工具页对应的分组：与 src/ui/tools.ts 保持一致 */
+export const TOOL_GROUP = {
+  'pdf-to-markdown': 'from-pdf',
+  'pdf-to-images': 'from-pdf',
+  'word-to-pdf': 'to-pdf',
+  'markdown-to-pdf': 'to-pdf',
+  'images-to-pdf': 'to-pdf',
+  'compress-images': 'image',
+  'convert-images': 'image',
+  'resize-images': 'image',
+};
+
+/** 与 src/ui/Features.tsx 保持一致 */
+const GROUP_FEATURES = {
+  'from-pdf': ['local', 'editable', 'ocr', 'free'],
+  'to-pdf': ['local', 'vector', 'compose', 'free'],
+  image: ['local', 'shrink', 'batch', 'free'],
+};
+
+const GROUP_STEPS_PREFIX = {
+  'from-pdf': 'seo.how',
+  'to-pdf': 'seo.how.topdf',
+  image: 'seo.how.image',
+};
+
+const ALL_FEATURE_KEYS = [
+  'local',
+  'editable',
+  'ocr',
+  'free',
+  'vector',
+  'compose',
+  'shrink',
+  'batch',
+];
+const STEP_COUNT = 3;
+const FAQ_COUNT = 6;
+
 export const LOCALES = ['en', 'zh-CN', 'zh-TW', 'ja'];
 
 const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
@@ -49,6 +88,18 @@ export function loadMessages(locale) {
     'tool.docTitle',
     'meta.suffix',
     ...TOOL_SLUGS.flatMap((slug) => [`tool.${slug}.title`, `tool.${slug}.lede`]),
+    ...ALL_FEATURE_KEYS.flatMap((item) => [`features.${item}.title`, `features.${item}.body`]),
+    ...['seo.how', 'seo.how.topdf', 'seo.how.image'].flatMap((prefix) =>
+      Array.from({ length: STEP_COUNT }, (_, i) => `${prefix}.${i + 1}`),
+    ),
+    'seo.why.body',
+    'seo.why.image',
+    ...['seo.faq.', 'seo.faq.image.'].flatMap((prefix) =>
+      Array.from({ length: FAQ_COUNT }, (_, i) => [
+        `${prefix}q${i + 1}`,
+        `${prefix}a${i + 1}`,
+      ]).flat(),
+    ),
   ];
   return extractMessages(source, keys);
 }
@@ -60,6 +111,8 @@ const js = (s) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 /** 把首页的 HTML 改成某个工具页的；messages 是四种语言各自 loadMessages 的结果 */
 export function renderToolPage(html, slug, messages) {
   const en = messages.en;
+  const group = TOOL_GROUP[slug];
+  if (group === undefined) throw new Error(`未知工具：${slug}`);
   const title = en['tool.docTitle'].replace('{tool}', en[`tool.${slug}.title`]);
   const description = `${en[`tool.${slug}.lede`]} ${en['meta.suffix']}`;
   const url = `${SITE_URL}${slug}`;
@@ -83,9 +136,45 @@ export function renderToolPage(html, slug, messages) {
   replace(/(<meta property="og:url" content=")[^"]*(")/, `$1${url}$2`);
   replace(/(<meta property="og:title" content=")[^"]*(")/, `$1${attr(title)}$2`);
   replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${attr(description)}$2`);
-  // 首屏静态内容：h1 换成工具名，紧跟的一段换成工具描述
+  // 首屏静态内容：h1、描述、卖点、三步说明、Why 和 FAQ 按工具组同步替换
   replace(/<h1>[^<]*<\/h1>/, `<h1>${text(en[`tool.${slug}.title`])}</h1>`);
   replace(/(<h1>[^<]*<\/h1>\s*<p>)[^<]*(<\/p>)/, `$1${text(description)}$2`);
+
+  const featuresHtml = GROUP_FEATURES[group]
+    .map(
+      (item) =>
+        `<li><strong>${text(en[`features.${item}.title`])}.</strong> ${text(en[`features.${item}.body`])}</li>`,
+    )
+    .join('\n          ');
+  replace(
+    /(<h2>Why Local PDF<\/h2>\s*<ul>)[\s\S]*?(<\/ul>)/,
+    `$1\n          ${featuresHtml}\n        $2`,
+  );
+
+  const stepPrefix = GROUP_STEPS_PREFIX[group];
+  const stepsHtml = Array.from(
+    { length: STEP_COUNT },
+    (_, i) => `<li>${text(en[`${stepPrefix}.${i + 1}`])}</li>`,
+  ).join('\n          ');
+  replace(
+    /(<h2>How it works<\/h2>\s*<ol>)[\s\S]*?(<\/ol>)/,
+    `$1\n          ${stepsHtml}\n        $2`,
+  );
+
+  const whyText = en[group === 'image' ? 'seo.why.image' : 'seo.why.body'];
+  replace(/(<h2>Why convert locally<\/h2>\s*<p>)[\s\S]*?(<\/p>)/, `$1${text(whyText)}$2`);
+
+  const faqPrefix = group === 'image' ? 'seo.faq.image.' : 'seo.faq.';
+  const faqHtml = Array.from(
+    { length: FAQ_COUNT },
+    (_, i) =>
+      `<dt>${text(en[`${faqPrefix}q${i + 1}`])}</dt>\n          <dd>${text(en[`${faqPrefix}a${i + 1}`])}</dd>`,
+  ).join('\n          ');
+  replace(
+    /(<h2>Frequently asked questions<\/h2>\s*<dl>)[\s\S]*?(<\/dl>)/,
+    `$1\n          ${faqHtml}\n        $2`,
+  );
+
   // 启动脚本里 React 接管前显示的中文、日文标题和标语
   for (const locale of LOCALES.filter((l) => l !== 'en')) {
     const m = messages[locale];

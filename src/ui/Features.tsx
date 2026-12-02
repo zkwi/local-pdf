@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
@@ -16,7 +17,7 @@ const ITEMS: Record<ToolGroup, readonly Item[]> = {
  * 拖放区下面的四张卖点卡。一眼看清"为什么用这个"，比散落各处的小标签清楚。
  * 整个区块是首屏第 2 个入场的，四张卡再各自错开一点（见 styles.css 的 .reveal）。
  */
-export function Features({ group }: { readonly group: ToolGroup }) {
+export const Features = memo(function Features({ group }: { readonly group: ToolGroup }) {
   const { t } = useI18n();
   return (
     <section
@@ -42,7 +43,7 @@ export function Features({ group }: { readonly group: ToolGroup }) {
       </ul>
     </section>
   );
-}
+});
 
 const ICONS: Record<Item, ReactElement> = {
   local: (

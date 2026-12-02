@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CjkFont } from '../core/pdfgen/fonts.ts';
 import type { HtmlPdfStage, Producer } from '../core/pdfgen/html-to-pdf.ts';
 import type { DocMargin } from '../core/pdfgen/markdown.ts';
@@ -44,6 +44,8 @@ export interface DocJob {
   readonly assets: ReadonlyMap<string, Blob>;
   readonly options: DocPdfOptions;
   readonly status: DocJobStatus;
+  /** 运行中已发出取消请求，等当前步骤中止落定 */
+  readonly cancelling?: boolean;
   readonly stage?: HtmlPdfStage;
   readonly fraction: number;
   readonly startedAt?: number;
@@ -82,8 +84,11 @@ async function producerFor(job: DocJob): Promise<Producer> {
  */
 export function useToPdfQueue() {
   const [jobs, setJobs] = useState<DocJob[]>([]);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
   const controllers = useRef(new Map<string, AbortController>());
   const chain = useRef<Promise<void>>(Promise.resolve());
+  const unmountedRef = useRef(false);
 
   const patch = useCallback((id: string, updater: (job: DocJob) => DocJob): void => {
     setJobs((prev) => prev.map((job) => (job.id === id ? updater(job) : job)));
@@ -94,14 +99,20 @@ export function useToPdfQueue() {
       const controller = new AbortController();
       controllers.current.set(job.id, controller);
       chain.current = chain.current.then(async () => {
+        if (unmountedRef.current) return;
         if (controller.signal.aborted) {
-          patch(job.id, (j) => ({ ...j, status: 'cancelled', finishedAt: Date.now() }));
+          patch(job.id, (j) =>
+            j.status === 'cancelled'
+              ? j
+              : { ...j, status: 'cancelled', cancelling: false, finishedAt: Date.now() },
+          );
           controllers.current.delete(job.id);
           return;
         }
         patch(job.id, (j) => ({
           ...j,
           status: 'running',
+          cancelling: false,
           stage: 'render',
           fraction: 0.02,
           startedAt: Date.now(),
@@ -123,14 +134,22 @@ export function useToPdfQueue() {
               },
             },
           );
+          if (unmountedRef.current || controller.signal.aborted) return;
           const blob = new Blob([result.bytes as BlobPart], { type: 'application/pdf' });
+          // 在状态更新器外面创建对象 URL，避免 StrictMode 双调更新器导致 URL 泄漏
+          const url = URL.createObjectURL(blob);
+          if (!jobsRef.current.some((j) => j.id === job.id)) {
+            URL.revokeObjectURL(url);
+            return;
+          }
           patch(job.id, (j) => ({
             ...j,
             status: 'done',
+            cancelling: false,
             fraction: 1,
             finishedAt: Date.now(),
             result: {
-              url: URL.createObjectURL(blob),
+              url,
               fileName: `${safeBaseName(job.file.name)}.pdf`,
               size: blob.size,
               pages: result.pages,
@@ -142,16 +161,18 @@ export function useToPdfQueue() {
             },
           }));
         } catch (error) {
+          if (unmountedRef.current) return;
           const aborted =
             controller.signal.aborted || (error instanceof Error && error.name === 'AbortError');
           patch(job.id, (j) => ({
             ...j,
             status: aborted ? 'cancelled' : 'error',
+            cancelling: false,
             finishedAt: Date.now(),
             error: aborted ? undefined : error instanceof Error ? error.message : String(error),
           }));
         } finally {
-          controllers.current.delete(job.id);
+          if (controllers.current.get(job.id) === controller) controllers.current.delete(job.id);
         }
       });
     },
@@ -180,61 +201,79 @@ export function useToPdfQueue() {
     [run],
   );
 
-  const cancel = useCallback((id: string): void => {
-    controllers.current.get(id)?.abort();
-  }, []);
+  const cancel = useCallback(
+    (id: string): void => {
+      controllers.current.get(id)?.abort();
+      const target = jobsRef.current.find((job) => job.id === id);
+      if (target === undefined) return;
+      if (target.status === 'queued') {
+        // 排队中的任务立刻反馈「已取消」，不用等前面耗时几十秒的任务跑完
+        patch(id, (j) =>
+          j.status === 'queued'
+            ? { ...j, status: 'cancelled', cancelling: false, finishedAt: Date.now() }
+            : j,
+        );
+      } else if (target.status === 'running') {
+        patch(id, (j) => (j.status === 'running' ? { ...j, cancelling: true } : j));
+      }
+    },
+    [patch],
+  );
 
   const retry = useCallback(
-    (id: string, options?: DocPdfOptions): void => {
-      setJobs((prev) => {
-        const job = prev.find((j) => j.id === id);
-        if (job === undefined) return prev;
-        if (job.result !== undefined) URL.revokeObjectURL(job.result.url);
-        const fresh: DocJob = {
-          ...job,
-          options: options ?? job.options,
-          status: 'queued',
-          stage: undefined,
-          fraction: 0,
-          startedAt: undefined,
-          finishedAt: undefined,
-          result: undefined,
-          error: undefined,
-        };
-        run(fresh);
-        return prev.map((j) => (j.id === id ? fresh : j));
-      });
+    (id: string, options?: DocPdfOptions, assets?: ReadonlyMap<string, Blob>): void => {
+      const job = jobsRef.current.find((j) => j.id === id);
+      if (job === undefined) return;
+      if (job.result !== undefined) URL.revokeObjectURL(job.result.url);
+      const fresh: DocJob = {
+        ...job,
+        assets: assets ?? job.assets,
+        options: options ?? job.options,
+        status: 'queued',
+        cancelling: false,
+        stage: undefined,
+        fraction: 0,
+        startedAt: undefined,
+        finishedAt: undefined,
+        result: undefined,
+        error: undefined,
+      };
+      setJobs((prev) => prev.map((j) => (j.id === id ? fresh : j)));
+      run(fresh);
     },
     [run],
   );
 
   const remove = useCallback((id: string): void => {
-    setJobs((prev) => {
-      const job = prev.find((j) => j.id === id);
-      if (job?.result !== undefined) URL.revokeObjectURL(job.result.url);
-      return prev.filter((j) => j.id !== id);
-    });
+    const target = jobsRef.current.find((j) => j.id === id);
+    if (target?.result !== undefined) URL.revokeObjectURL(target.result.url);
+    setJobs((prev) => prev.filter((j) => j.id !== id));
   }, []);
 
   const clearFinished = useCallback((source: DocSource): void => {
-    setJobs((prev) => {
-      for (const job of prev) {
-        if (job.source === source && job.result !== undefined && job.status !== 'running') {
-          URL.revokeObjectURL(job.result.url);
-        }
-      }
-      return prev.filter(
-        (j) => j.source !== source || j.status === 'running' || j.status === 'queued',
-      );
-    });
+    const shouldRemove = (job: DocJob): boolean =>
+      job.source === source && job.status !== 'running' && job.status !== 'queued';
+    for (const job of jobsRef.current) {
+      if (shouldRemove(job) && job.result !== undefined) URL.revokeObjectURL(job.result.url);
+    }
+    setJobs((prev) => prev.filter((job) => !shouldRemove(job)));
   }, []);
 
   useEffect(() => {
+    unmountedRef.current = false;
     const map = controllers.current;
     return () => {
+      unmountedRef.current = true;
       for (const c of map.values()) c.abort();
+      map.clear();
+      for (const job of jobsRef.current) {
+        if (job.result !== undefined) URL.revokeObjectURL(job.result.url);
+      }
     };
   }, []);
 
-  return { jobs, enqueue, cancel, retry, remove, clearFinished };
+  return useMemo(
+    () => ({ jobs, enqueue, cancel, retry, remove, clearFinished }),
+    [cancel, clearFinished, enqueue, jobs, remove, retry],
+  );
 }

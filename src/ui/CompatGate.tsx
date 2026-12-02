@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { Capabilities } from './capabilities.ts';
@@ -17,11 +17,29 @@ export function readMobileAck(): boolean {
   }
 }
 
+/** 剪贴板 API 不可用或被拒时的同步降级复制 */
+function legacyCopy(text: string): boolean {
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 interface CompatGateProps {
   readonly caps: Capabilities;
   /**
    * 从图片工具进来的手机用户不拦：压缩照片正是手机上的常见用途，也用不到 OCR 和大文档解析。
-   * 之后切到 PDF 工具时页面上会有一条提示代替整页说明。
+   * 实时判断 bypassMobile，避免路径切换后拦截态卡死。
    */
   readonly bypassMobile?: boolean;
   readonly children: ReactNode;
@@ -33,8 +51,9 @@ interface CompatGateProps {
  */
 export function CompatGate({ caps, bypassMobile = false, children }: CompatGateProps) {
   const { t } = useI18n();
-  const [ack, setAck] = useState(() => readMobileAck() || bypassMobile);
-  const [copied, setCopied] = useState(false);
+  const [ack, setAck] = useState(() => readMobileAck());
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const urlRef = useRef<HTMLParagraphElement>(null);
 
   if (!isSupported(caps)) {
     return (
@@ -44,20 +63,46 @@ export function CompatGate({ caps, bypassMobile = false, children }: CompatGateP
     );
   }
 
-  if (caps.mobile && !ack) {
+  if (caps.mobile && !ack && !bypassMobile) {
+    const fallbackOrFail = (): void => {
+      if (legacyCopy(location.href)) {
+        setCopyState('copied');
+        return;
+      }
+      setCopyState('failed');
+      // 选中上方 URL 文本，方便用户直接手动复制
+      if (urlRef.current !== null && typeof window.getSelection === 'function') {
+        const range = document.createRange();
+        range.selectNodeContents(urlRef.current);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      }
+    };
     const copy = (): void => {
-      void navigator.clipboard?.writeText(location.href).then(
-        () => setCopied(true),
-        () => setCopied(false),
-      );
+      if (typeof navigator.clipboard?.writeText === 'function') {
+        void navigator.clipboard.writeText(location.href).then(
+          () => setCopyState('copied'),
+          () => fallbackOrFail(),
+        );
+        return;
+      }
+      fallbackOrFail();
     };
     return (
       <Interstitial title={t('compat.mobile.title')}>
         <p>{t('compat.mobile.body')}</p>
-        <p className="interstitial__url">{location.href}</p>
+        <p className="interstitial__url" ref={urlRef}>
+          {location.href}
+        </p>
+        {copyState === 'failed' && (
+          <p className="interstitial__hint" role="status">
+            {t('compat.mobile.copyFailed')}
+          </p>
+        )}
         <div className="interstitial__actions">
           <button className="btn btn--primary" type="button" onClick={copy}>
-            {copied ? t('compat.mobile.copied') : t('compat.mobile.copy')}
+            {copyState === 'copied' ? t('compat.mobile.copied') : t('compat.mobile.copy')}
           </button>
           <button
             className="btn btn--ghost"

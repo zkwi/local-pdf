@@ -216,6 +216,7 @@ export function ImageOptions({ tool, settings, onChange, webp }: ImageOptionsPro
               </span>
               <Segmented
                 compact
+                name={t('img.fit.label')}
                 values={FITS}
                 value={settings.fit}
                 label={(v) => t(`img.fit.${v}`)}

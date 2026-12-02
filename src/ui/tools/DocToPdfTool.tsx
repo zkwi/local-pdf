@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { CjkFont } from '../../core/pdfgen/fonts.ts';
 import type { DocMargin } from '../../core/pdfgen/markdown.ts';
@@ -7,7 +7,7 @@ import type { DocPdfOptions, DocSource, useToPdfQueue } from '../../hooks/useToP
 import { useI18n } from '../../i18n/index.tsx';
 import type { Locale, MessageKey } from '../../i18n/index.tsx';
 import { DocJobCard } from '../DocJobCard.tsx';
-import { CJK_CHOICES, DocOptionsPanel } from '../DocOptionsPanel.tsx';
+import { CJK_CHOICES, DocOptionsPanel, isDocOptionsDefault } from '../DocOptionsPanel.tsx';
 import { DropZone } from '../DropZone.tsx';
 import { PanelMore } from '../PanelMore.tsx';
 import { useStored } from '../persist.ts';
@@ -37,6 +37,27 @@ function fixDocOptions(o: DocPdfOptions): DocPdfOptions {
   };
 }
 
+const OMIT_CJK: readonly (keyof DocPdfOptions)[] = ['cjk'];
+const DEFAULT_CJK_STORED = { choice: 'auto' as CjkChoice };
+const fixCjkStored = (v: { readonly choice: CjkChoice }) => ({
+  choice: oneOf<CjkChoice>(CJK_CHOICES, v.choice, 'auto'),
+});
+
+/** 比较已完成文档任务的提交设置与当前工具设置是否不同 */
+export function docOptionsDiffer(
+  jobOptions: DocPdfOptions,
+  current: DocPdfOptions,
+  source: DocSource,
+): boolean {
+  if (jobOptions.cjk !== current.cjk) return true;
+  if (source === 'word') return false;
+  return (
+    jobOptions.pageSize !== current.pageSize ||
+    jobOptions.margin !== current.margin ||
+    jobOptions.fontSize !== current.fontSize
+  );
+}
+
 interface DocToPdfToolProps {
   readonly tool: Tool;
   readonly source: DocSource;
@@ -46,17 +67,22 @@ interface DocToPdfToolProps {
 }
 
 /** Word / Markdown → PDF：拖入文件即转，纸张和字体在"更多选项"里，改过的会记住 */
-export function DocToPdfTool({ tool, source, active, queue }: DocToPdfToolProps) {
+export const DocToPdfTool = memo(function DocToPdfTool({
+  tool,
+  source,
+  active,
+  queue,
+}: DocToPdfToolProps) {
   const { t, tn, locale } = useI18n();
   const { toast } = useShell();
   const [options, setOptions] = useStored<DocPdfOptions>('local-pdf.topdf', DEFAULT_DOC_OPTIONS, {
-    omit: ['cjk'],
+    omit: OMIT_CJK,
     fix: fixDocOptions,
   });
   const [cjkStored, setCjkStored] = useStored<{ readonly choice: CjkChoice }>(
     'local-pdf.topdf.cjk',
-    { choice: 'auto' },
-    { fix: (v) => ({ choice: oneOf<CjkChoice>(CJK_CHOICES, v.choice, 'auto') }) },
+    DEFAULT_CJK_STORED,
+    { fix: fixCjkStored },
   );
   const cjkChoice = cjkStored.choice;
   const setCjkChoice = useCallback((choice: CjkChoice) => setCjkStored({ choice }), [setCjkStored]);
@@ -73,17 +99,12 @@ export function DocToPdfTool({ tool, source, active, queue }: DocToPdfToolProps)
     () => queue.jobs.filter((job) => job.source === source),
     [queue.jobs, source],
   );
-  const effective = useCallback(
-    (): DocPdfOptions => ({
-      ...options,
-      cjk: cjkChoice === 'auto' ? cjkForLocale(locale) : cjkChoice,
-    }),
-    [cjkChoice, locale, options],
-  );
-  const settingsChanged =
-    cjkChoice !== 'auto' ||
-    JSON.stringify({ ...options, cjk: DEFAULT_DOC_OPTIONS.cjk }) !==
-      JSON.stringify(DEFAULT_DOC_OPTIONS);
+  const effective = useCallback((): DocPdfOptions => {
+    const cjk = cjkChoice === 'auto' ? cjkForLocale(locale) : cjkChoice;
+    return source === 'word' ? { ...DEFAULT_DOC_OPTIONS, cjk } : { ...options, cjk };
+  }, [cjkChoice, locale, options, source]);
+  const currentEffective = useMemo(() => effective(), [effective]);
+  const settingsChanged = !isDocOptionsDefault(source, options, cjkChoice);
 
   const handleFiles = useCallback(
     (files: readonly File[], text?: string): boolean => {
@@ -208,14 +229,27 @@ export function DocToPdfTool({ tool, source, active, queue }: DocToPdfToolProps)
                 <DocJobCard
                   key={job.id}
                   job={job}
+                  settingsChanged={
+                    job.status === 'done' && docOptionsDiffer(job.options, currentEffective, source)
+                  }
                   onCancel={queue.cancel}
-                  onRetry={(id) => queue.retry(id, effective())}
+                  onRetry={(id) =>
+                    queue.retry(id, effective(), source === 'markdown' ? assets : undefined)
+                  }
                   onRemove={queue.remove}
                 />
               ))}
             </div>
             <DropZone onFiles={handleFiles} compact kind={source} accept={tool.accept} />
           </>
+        )}
+        {source === 'markdown' && assets.size > 0 && (
+          <div className="assets-bar" role="status">
+            <span>{tn('topdf.assetsCount', assets.size)}</span>
+            <button type="button" className="link" onClick={() => setAssets(new Map())}>
+              {t('topdf.assetsClear')}
+            </button>
+          </div>
         )}
       </div>
 
@@ -253,7 +287,7 @@ export function DocToPdfTool({ tool, source, active, queue }: DocToPdfToolProps)
       )}
     </div>
   );
-}
+});
 
 interface MarkdownEditorProps {
   readonly open: boolean;

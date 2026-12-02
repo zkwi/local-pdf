@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
 
@@ -100,6 +100,7 @@ export function DropZone({
   folder = false,
 }: DropZoneProps) {
   const { t } = useI18n();
+  const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
   const labels = LABELS[kind];
@@ -130,6 +131,7 @@ export function DropZone({
         type="button"
         disabled={disabled}
         aria-label={t(labels.choose)}
+        aria-describedby={compact ? undefined : hintId}
         onClick={open}
       >
         <span className="dropzone__orb" aria-hidden="true">
@@ -156,7 +158,7 @@ export function DropZone({
         ) : (
           <>
             <span className="dropzone__title">{t(labels.title)}</span>
-            <span className="dropzone__hint">
+            <span className="dropzone__hint" id={hintId}>
               {t(labels.hint)}
               {labels.paste && <span className="dropzone__hint-line">{t('drop.paste')}</span>}
             </span>

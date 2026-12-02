@@ -17,10 +17,12 @@ export type ToolGroup = 'from-pdf' | 'to-pdf' | 'image';
 /** 三个图片工具共用一个组件，只是默认设置和设置项的顺序不同 */
 export type ImageToolId = 'compress-images' | 'convert-images' | 'resize-images';
 
-/** 导航里只需要知道某个工具留了多少内容、现在是否仍在处理。 */
+/** 导航里只需要知道某个工具留了多少内容、现在是否仍在处理；标题栏进度还会用到当前批次完成数。 */
 export interface ToolActivity {
   readonly count: number;
   readonly busy: boolean;
+  readonly settled?: number;
+  readonly total?: number;
 }
 
 export interface Tool {

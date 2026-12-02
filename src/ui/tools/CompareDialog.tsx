@@ -38,10 +38,15 @@ export function CompareDialog({ name, original, result, onClose }: CompareDialog
   useEffect(() => {
     const dialog = ref.current;
     if (dialog === null) return;
+    // 打开前记下触发按钮，关闭卸载后把焦点还回去
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const handle = (): void => closeRef.current();
     dialog.addEventListener('close', handle);
     if (!dialog.open) dialog.showModal();
-    return () => dialog.removeEventListener('close', handle);
+    return () => {
+      dialog.removeEventListener('close', handle);
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
 
   const ratio = (side: CompareSide): number | null =>
@@ -51,13 +56,20 @@ export function CompareDialog({ name, original, result, onClose }: CompareDialog
   const a = ratio(original);
   const b = ratio(result);
   const overlay = a !== null && b !== null && Math.abs(a / b - 1) < 0.01;
+  const actualActive = overlay && actual;
   const dpr = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
   const frameStyle: CSSProperties | undefined =
-    actual && result.width !== undefined && result.height !== undefined
+    actualActive && result.width !== undefined && result.height !== undefined
       ? { width: result.width / dpr, height: result.height / dpr }
       : b !== null
         ? ({ '--ratio': b } as CSSProperties)
         : undefined;
+  // 只有显示尺寸大于图片原始像素时才启用 pixelated，缩图对比不强行最近邻采样以免锯齿失真
+  const originalUpscaled =
+    actualActive &&
+    result.width !== undefined &&
+    original.width !== undefined &&
+    result.width > original.width;
   const change = original.size > 0 ? Math.round((1 - result.size / original.size) * 100) : 0;
   const describe = (side: CompareSide): string =>
     [
@@ -91,10 +103,16 @@ export function CompareDialog({ name, original, result, onClose }: CompareDialog
           <h2 id="compare-title" className="compare__title" title={name}>
             {name}
           </h2>
-          <label className="check compare__actual">
-            <input type="checkbox" checked={actual} onChange={(e) => setActual(e.target.checked)} />
-            <span>{t('img.compare.actual')}</span>
-          </label>
+          {overlay && (
+            <label className="check compare__actual">
+              <input
+                type="checkbox"
+                checked={actual}
+                onChange={(e) => setActual(e.target.checked)}
+              />
+              <span>{t('img.compare.actual')}</span>
+            </label>
+          )}
           <button
             type="button"
             className="btn btn--icon"
@@ -106,10 +124,14 @@ export function CompareDialog({ name, original, result, onClose }: CompareDialog
           </button>
         </header>
 
-        <div className={`compare__stage${actual ? ' compare__stage--actual' : ''}`}>
+        <div className={`compare__stage${actualActive ? ' compare__stage--actual' : ''}`}>
           {overlay ? (
             <div className="compare__frame" style={frameStyle}>
-              <img className="compare__img" src={original.url} alt={original.label} />
+              <img
+                className={`compare__img${originalUpscaled ? ' compare__img--pixelated' : ''}`}
+                src={original.url}
+                alt={original.label}
+              />
               <img
                 className="compare__img"
                 src={result.url}

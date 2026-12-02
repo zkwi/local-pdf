@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ConvertOptions } from '../core/contracts/options.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ConvertOptions, OutputFormat } from '../core/contracts/options.ts';
 import type { ConversionProgress, ConversionReport, OutputKind } from '../core/contracts/report.ts';
 import { pushSample } from '../ui/eta.ts';
 import type { PageSample } from '../ui/eta.ts';
@@ -24,9 +24,11 @@ export interface JobResult {
 export interface Job {
   readonly id: string;
   readonly file: File;
-  /** 提交时用的设置；界面据此决定要不要提供"只要文字"重试 */
+  /** 提交时用的设置；界面据此决定要不要提供"按当前设置重转"和"只要文字"重试 */
   readonly options: ConvertOptions;
   readonly status: JobStatus;
+  /** 运行中已发出取消请求，等 Worker 中止落定（用于防连点） */
+  readonly cancelling?: boolean;
   readonly progress: ConversionProgress;
   /** 第一条进度到达的时间；排队中的任务还没有 */
   readonly startedAt?: number;
@@ -39,8 +41,19 @@ export interface Job {
   readonly error?: WorkerError;
 }
 
+interface PendingTask {
+  readonly id: string;
+  readonly file: File;
+  readonly options: ConvertOptions;
+}
+
 const INITIAL_PROGRESS: ConversionProgress = { stage: 'queued', fraction: 0, key: 'queued' };
 const FAILED_PROGRESS: ConversionProgress = { stage: 'failed', fraction: 0, key: 'failed' };
+const CANCELLED_PROGRESS: ConversionProgress = {
+  stage: 'cancelled',
+  fraction: 0,
+  key: 'cancelled',
+};
 
 function assetBase(): string {
   const base = new URL(import.meta.env.BASE_URL, location.href).href;
@@ -49,6 +62,14 @@ function assetBase(): string {
 
 let seq = 0;
 const nextId = (): string => `job-${Date.now().toString(36)}-${seq++}`;
+
+/** 某个 PDF 任务是否属于指定工具页（both 同时显示在 Word 和 Markdown 页） */
+export function matchesPdfOutput(
+  jobOutput: OutputFormat,
+  output: Exclude<OutputFormat, 'both'>,
+): boolean {
+  return jobOutput === output || (output !== 'images' && jobOutput === 'both');
+}
 
 function applyProgress(job: Job, progress: ConversionProgress, at: number): Job {
   return {
@@ -72,6 +93,7 @@ function fresh(job: Job, options: ConvertOptions): Job {
     ...job,
     options,
     status: 'queued',
+    cancelling: false,
     progress: INITIAL_PROGRESS,
     startedAt: undefined,
     finishedAt: undefined,
@@ -82,10 +104,22 @@ function fresh(job: Job, options: ConvertOptions): Job {
   };
 }
 
+function revokeJob(job: Job | undefined): void {
+  if (job?.result === undefined) return;
+  for (const o of job.result.outputs) URL.revokeObjectURL(o.url);
+}
+
 export function useConversionQueue() {
   const [jobs, setJobs] = useState<Job[]>([]);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
   const workerRef = useRef<Worker | null>(null);
-  const filesRef = useRef(new Map<string, File>());
+  const unmountedRef = useRef(false);
+  /** 前端串行派发队列：一次只把队头读进内存传给 Worker，避免多份大 PDF 预读占爆内存 */
+  const pendingRef = useRef<PendingTask[]>([]);
+  const activeIdRef = useRef<string | null>(null);
+  /** 正在读文件或已发取消的任务：arrayBuffer 返回后检查，避免取消竞态被丢弃 */
+  const cancelledRef = useRef(new Set<string>());
 
   const patch = useCallback((id: string, updater: (job: Job) => Job): void => {
     setJobs((prev) => prev.map((job) => (job.id === id ? updater(job) : job)));
@@ -96,10 +130,11 @@ export function useConversionQueue() {
       patch(id, (job) => ({
         ...job,
         status: error.code === 'cancelled' ? 'cancelled' : 'error',
+        cancelling: false,
         // 失败时留下走到哪一页、共几页：反馈链接要带上；界面对失败任务不再读这几个字段
         progress:
           error.code === 'cancelled'
-            ? { stage: 'cancelled', fraction: 0, key: 'cancelled' }
+            ? CANCELLED_PROGRESS
             : {
                 ...FAILED_PROGRESS,
                 pageIndex: job.progress.pageIndex,
@@ -112,6 +147,8 @@ export function useConversionQueue() {
     },
     [patch],
   );
+
+  const pumpRef = useRef<() => void>(() => undefined);
 
   const ensureWorker = useCallback((): Worker => {
     if (workerRef.current !== null) return workerRef.current;
@@ -129,7 +166,13 @@ export function useConversionQueue() {
         patch(message.jobId, (job) => applyProgress(job, message.progress, at));
         return;
       }
+      if (activeIdRef.current === message.jobId) activeIdRef.current = null;
+      cancelledRef.current.delete(message.jobId);
       if (message.type === 'done') {
+        if (unmountedRef.current || !jobsRef.current.some((job) => job.id === message.jobId)) {
+          pumpRef.current();
+          return;
+        }
         const outputs: JobOutput[] = message.outputs.map((o) => ({
           kind: o.kind,
           url: URL.createObjectURL(o.blob),
@@ -140,27 +183,33 @@ export function useConversionQueue() {
         patch(message.jobId, (job) => ({
           ...job,
           status: 'done',
+          cancelling: false,
           progress: { stage: 'completed', fraction: 1, key: 'completed' },
           finishedAt: Date.now(),
           result: { outputs, report: message.report },
         }));
-        filesRef.current.delete(message.jobId);
+        pumpRef.current();
         return;
       }
       fail(message.jobId, message.error);
+      pumpRef.current();
     };
     worker.onerror = (event) => {
-      // Worker 整个崩了（多半是内存耗尽）：没结束的任务一起标失败，下次再起一个新的
+      // Worker 整个崩了（多半是内存耗尽）：当前执行中的任务标失败，后续排队任务由新 Worker 继续
       event.preventDefault();
       const detail = event.message || 'worker crashed';
+      const crashedId = activeIdRef.current;
+      activeIdRef.current = null;
+      if (crashedId !== null) cancelledRef.current.delete(crashedId);
       worker.terminate();
       if (workerRef.current === worker) workerRef.current = null;
       setJobs((prev) =>
         prev.map((job) =>
-          job.status === 'running' || job.status === 'queued'
+          job.id === crashedId || job.status === 'running'
             ? {
                 ...job,
                 status: 'error',
+                cancelling: false,
                 progress: {
                   ...FAILED_PROGRESS,
                   pageIndex: job.progress.pageIndex,
@@ -173,36 +222,76 @@ export function useConversionQueue() {
             : job,
         ),
       );
+      pumpRef.current();
     };
     workerRef.current = worker;
     return worker;
   }, [fail, patch]);
 
-  const submit = useCallback(
-    async (id: string, file: File, options: ConvertOptions): Promise<void> => {
-      const worker = ensureWorker();
-      const buffer = await file.arrayBuffer();
-      const request: WorkerRequest = {
-        type: 'convert',
-        jobId: id,
-        buffer,
-        fileName: file.name,
-        options,
-        assetBase: assetBase(),
-      };
-      worker.postMessage(request, [buffer]);
-    },
-    [ensureWorker],
-  );
+  const pump = useCallback((): void => {
+    if (unmountedRef.current || activeIdRef.current !== null) return;
+    let next: PendingTask | undefined;
+    while (pendingRef.current.length > 0) {
+      const candidate = pendingRef.current.shift()!;
+      if (cancelledRef.current.delete(candidate.id)) continue;
+      next = candidate;
+      break;
+    }
+    if (next === undefined) return;
+    const task = next;
+    activeIdRef.current = task.id;
+    patch(task.id, (job) => ({
+      ...job,
+      status: 'running',
+      startedAt: job.startedAt ?? Date.now(),
+    }));
+    ensureWorker();
+    void task.file
+      .arrayBuffer()
+      .then((buffer) => {
+        if (unmountedRef.current) return;
+        if (cancelledRef.current.delete(task.id)) {
+          if (activeIdRef.current === task.id) activeIdRef.current = null;
+          fail(task.id, { code: 'cancelled' });
+          pumpRef.current();
+          return;
+        }
+        if (activeIdRef.current !== task.id) return;
+        const targetWorker = workerRef.current ?? ensureWorker();
+        const request: WorkerRequest = {
+          type: 'convert',
+          jobId: task.id,
+          buffer,
+          fileName: task.file.name,
+          options: task.options,
+          assetBase: assetBase(),
+        };
+        targetWorker.postMessage(request, [buffer]);
+      })
+      .catch((error: unknown) => {
+        if (unmountedRef.current) return;
+        const wasCancelled = cancelledRef.current.delete(task.id);
+        if (activeIdRef.current === task.id) activeIdRef.current = null;
+        fail(
+          task.id,
+          wasCancelled
+            ? { code: 'cancelled' }
+            : {
+                code: 'unknown',
+                detail: error instanceof Error ? error.message : 'read-file',
+              },
+        );
+        pumpRef.current();
+      });
+  }, [ensureWorker, fail, patch]);
+  pumpRef.current = pump;
 
   const enqueue = useCallback(
     (files: readonly File[], options: ConvertOptions): void => {
-      const created: Job[] = files.map((file) => {
-        const id = nextId();
-        filesRef.current.set(id, file);
-        return fresh(
+      const created: Job[] = files.map((file) =>
+        fresh(
           {
-            id,
+            id: nextId(),
             file,
             options,
             status: 'queued',
@@ -211,71 +300,84 @@ export function useConversionQueue() {
             ocrPages: 0,
           },
           options,
-        );
-      });
+        ),
+      );
       setJobs((prev) => [...created, ...prev]);
       for (const job of created) {
-        void submit(job.id, job.file, options).catch((error: unknown) => {
-          fail(job.id, {
-            code: 'unknown',
-            detail: error instanceof Error ? error.message : 'read-file',
-          });
-        });
+        pendingRef.current.push({ id: job.id, file: job.file, options });
       }
+      pump();
     },
-    [fail, submit],
+    [pump],
   );
 
-  const cancel = useCallback((id: string): void => {
-    workerRef.current?.postMessage({ type: 'cancel', jobId: id } satisfies WorkerRequest);
-  }, []);
+  const cancel = useCallback(
+    (id: string): void => {
+      const pendingIndex = pendingRef.current.findIndex((task) => task.id === id);
+      if (pendingIndex >= 0) {
+        // 还没开始读文件的排队项：直接本地撤掉并立即反馈「已取消」
+        pendingRef.current.splice(pendingIndex, 1);
+        cancelledRef.current.delete(id);
+        fail(id, { code: 'cancelled' });
+        return;
+      }
+      if (activeIdRef.current === id) {
+        cancelledRef.current.add(id);
+        patch(id, (job) => (job.status === 'running' ? { ...job, cancelling: true } : job));
+        workerRef.current?.postMessage({ type: 'cancel', jobId: id } satisfies WorkerRequest);
+      }
+    },
+    [fail, patch],
+  );
 
   const retry = useCallback(
     (id: string, options: ConvertOptions): void => {
-      const job = jobs.find((j) => j.id === id);
+      const job = jobsRef.current.find((j) => j.id === id);
       if (job === undefined) return;
+      revokeJob(job);
+      cancelledRef.current.delete(id);
+      pendingRef.current = pendingRef.current.filter((task) => task.id !== id);
       patch(id, (j) => fresh(j, options));
-      void submit(id, job.file, options).catch((error: unknown) => {
-        fail(id, { code: 'unknown', detail: error instanceof Error ? error.message : 'read-file' });
-      });
+      pendingRef.current.push({ id, file: job.file, options });
+      pump();
     },
-    [fail, jobs, patch, submit],
+    [patch, pump],
   );
 
   const remove = useCallback((id: string): void => {
-    setJobs((prev) => {
-      const target = prev.find((job) => job.id === id);
-      for (const o of target?.result?.outputs ?? []) URL.revokeObjectURL(o.url);
-      return prev.filter((job) => job.id !== id);
-    });
-    filesRef.current.delete(id);
+    const target = jobsRef.current.find((job) => job.id === id);
+    revokeJob(target);
+    cancelledRef.current.delete(id);
+    pendingRef.current = pendingRef.current.filter((task) => task.id !== id);
+    setJobs((prev) => prev.filter((job) => job.id !== id));
   }, []);
 
-  const clearFinished = useCallback((): void => {
-    setJobs((prev) => {
-      for (const job of prev) {
-        if (job.status !== 'running' && job.status !== 'queued' && job.result) {
-          for (const o of job.result.outputs) URL.revokeObjectURL(o.url);
-        }
-      }
-      return prev.filter((job) => job.status === 'running' || job.status === 'queued');
-    });
+  const clearFinished = useCallback((output?: Exclude<OutputFormat, 'both'>): void => {
+    const isFinished = (job: Job): boolean =>
+      job.status !== 'running' &&
+      job.status !== 'queued' &&
+      (output === undefined || matchesPdfOutput(job.options.output, output));
+    for (const job of jobsRef.current) {
+      if (isFinished(job)) revokeJob(job);
+    }
+    setJobs((prev) => prev.filter((job) => !isFinished(job)));
   }, []);
 
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
+      pendingRef.current = [];
+      activeIdRef.current = null;
+      cancelledRef.current.clear();
       workerRef.current?.terminate();
       workerRef.current = null;
+      for (const job of jobsRef.current) revokeJob(job);
     };
   }, []);
 
-  useEffect(() => {
-    const urls = jobs.flatMap((job) => job.result?.outputs.map((o) => o.url) ?? []);
-    return () => {
-      // 组件卸载时统一回收，避免 Blob 一直挂在内存里
-      if (workerRef.current === null) for (const url of urls) URL.revokeObjectURL(url);
-    };
-  }, [jobs]);
-
-  return { jobs, enqueue, cancel, retry, remove, clearFinished, warmUp: ensureWorker };
+  return useMemo(
+    () => ({ jobs, enqueue, cancel, retry, remove, clearFinished, warmUp: ensureWorker }),
+    [cancel, clearFinished, enqueue, ensureWorker, jobs, remove, retry],
+  );
 }

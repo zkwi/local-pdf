@@ -2,7 +2,6 @@ import type { Messages } from './zh-CN.ts';
 
 export const en: Messages = {
   'app.title': 'Local PDF',
-  'app.feature': 'PDF to Word / Markdown',
   'app.tagline': 'Your PDF stays local. Everything runs inside your browser, nothing is uploaded.',
   'app.badgeLocal': 'Runs locally',
   'app.badgeLocalTitle': 'There is no upload endpoint at all; works offline too',
@@ -155,7 +154,6 @@ export const en: Messages = {
   'compose.done': 'PDF created: {pages} pages ({size})',
   'compose.download': 'Download PDF',
   'compose.failed': 'Could not create the PDF: {detail}',
-  'compose.stale': 'Images or settings changed; create the PDF again.',
   'compose.cancel': 'Cancel',
   'topdf.queued': 'Queued',
   'topdf.stage.render': 'Laying out',
@@ -404,7 +402,6 @@ export const en: Messages = {
     'Recent Chrome, Edge, Firefox and Safari 16.4 or later on a computer. Phones handle small files, but large scans can run out of memory.',
 
   'footer.license': 'MIT licence',
-  'footer.hint': 'Recognition is never perfect; check important documents.',
 
   'compat.unsupported.title': 'This browser cannot run the converter',
   'compat.unsupported.body':
@@ -545,7 +542,7 @@ export const en: Messages = {
   'img.fit.cover.hint':
     'Scales proportionally to cover this size and trims the overflow around the centre.',
   'img.fit.contain.hint':
-    'Scales proportionally to fit within this size; the margins stay transparent or get the background colour.',
+    'Scales proportionally to fit within this size; the margins stay transparent (filled with white for JPG).',
   'img.dpi.label': 'DPI',
   'img.dpi.none': 'Unset',
   'img.dpi.hint':
@@ -596,11 +593,11 @@ export const en: Messages = {
     'JPG and WebP get tuned quality, PNG gets fewer colours with transparency intact; if nothing is gained the original is kept, and you can target a file size.',
   'features.batch.title': 'Whole batches at once',
   'features.batch.body':
-    'Drop hundreds of images or a whole folder, apply one format, size and quality, and download a single zip that mirrors your folders.',
+    'Drop hundreds of images or a whole folder to process them in one batch and download a single zip that mirrors your folders.',
   'seo.how.image.1':
     'Drop images or a whole folder onto the page, or paste a screenshot with Ctrl+V.',
   'seo.how.image.2':
-    'Pick the format, quality and size, then start; decoding, resizing and compression all run in your browser.',
+    'Images start processing automatically as soon as you drop them, and changing a setting reprocesses them; decoding, resizing and compression all run in your browser.',
   'seo.how.image.3':
     'Click a thumbnail to compare with the original, then download images one by one or all together as a zip.',
   'seo.why.image':
@@ -610,7 +607,7 @@ export const en: Messages = {
     'No. Compression, conversion and resizing all happen in your browser. There is no upload endpoint, and the page keeps working offline once loaded.',
   'seo.faq.image.q2': 'Does PNG transparency survive?',
   'seo.faq.image.a2':
-    'Yes. PNG and WebP output keep transparency. JPG has no transparency, so transparent areas are filled with the colour you choose (white by default).',
+    'Yes. PNG and WebP output keep transparency. JPG has no transparency, so transparent areas are filled with white by default (or a colour of your choice in Convert images).',
   'seo.faq.image.q3': 'Why do some images say “Kept original”?',
   'seo.faq.image.a3':
     'If re-compressing does not make an image smaller, which is common for already optimised files, you get the original file back, so nothing ever grows. To go smaller, reduce the dimensions or quality, or save as WebP or JPG.',
@@ -640,4 +637,22 @@ export const en: Messages = {
     'Every page is A4 and each image is scaled to fit and centred; landscape images turn the page sideways.',
   'compose.pageSize.letter.hint':
     'Every page is Letter and each image is scaled to fit and centred; landscape images turn the page sideways.',
+  'job.reconvert': 'Reconvert with new settings',
+  'job.remove.named': 'Remove {name}',
+  'job.retry.named': 'Retry {name}',
+  'compose.moveLeft.named': 'Move image {index} ({name}) earlier',
+  'compose.moveRight.named': 'Move image {index} ({name}) later',
+  'compose.rotate.named': 'Rotate image {index} ({name}) 90°',
+  'compose.remove.named': 'Remove image {index} ({name})',
+  'topdf.assetsCount.one': '1 referenced image loaded; it will be embedded when converting .md',
+  'topdf.assetsCount.other':
+    '{count} referenced images loaded; they will be embedded when converting .md',
+  'topdf.assetsClear': 'Clear images',
+  'img.fit.label': 'Fit mode',
+  'img.summary.doneSimple': '{count} done ({size} total)',
+  'img.summary.failed.one': '1 failed',
+  'img.summary.failed.other': '{count} failed',
+  'img.summary.skipped.one': '1 skipped',
+  'img.summary.skipped.other': '{count} skipped',
+  'compat.mobile.copyFailed': 'Could not copy automatically; select and copy the link above',
 };

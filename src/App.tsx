@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { useConversionQueue } from './hooks/useConversionQueue.ts';
 import { useToPdfQueue } from './hooks/useToPdfQueue.ts';
 import { useI18n } from './i18n/index.tsx';
-import type { MessageKey } from './i18n/index.tsx';
+import type { Locale, MessageKey } from './i18n/index.tsx';
 import { SITE } from './site.ts';
 import { probeCapabilities } from './ui/capabilities.ts';
 import { CompatGate, readMobileAck } from './ui/CompatGate.tsx';
@@ -25,6 +25,13 @@ import { PdfConvertTool } from './ui/tools/PdfConvertTool.tsx';
 
 const TOAST_MS = 4000;
 
+const OG_LOCALE: Record<Locale, string> = {
+  en: 'en_US',
+  'zh-CN': 'zh_CN',
+  'zh-TW': 'zh_TW',
+  ja: 'ja_JP',
+};
+
 /** 首屏各区块按这个序号错开入场（见 styles.css 的 .reveal） */
 const reveal = (index: number): CSSProperties => ({ '--i': index }) as CSSProperties;
 
@@ -37,23 +44,43 @@ function isEditable(target: EventTarget | null): boolean {
   );
 }
 
+/** 有模态对话框（如图片对比弹窗）打开时，跳过全局拖放与粘贴，避免后台误入队 */
+function hasOpenDialog(): boolean {
+  return document.querySelector('dialog[open]') !== null;
+}
+
 interface Pending {
   readonly files: readonly File[];
   readonly text?: string;
 }
 
-const IDLE: ToolActivity = { count: 0, busy: false };
+interface ToastState {
+  readonly id: number;
+  readonly text: string;
+}
+
+const IDLE: ToolActivity = { count: 0, busy: false, settled: 0, total: 0 };
 
 /**
  * 页面外壳：顶栏、工具导航、当前工具的标题和面板、卖点和说明。
- * 九个工具页全部挂着、只显示当前这个，切换工具不丢队列和已选的图片。
+ * 按 visited 集合懒挂载工具：首屏只挂载当前工具，访问过的工具保持挂载以保留队列和已选图片。
  */
 export function App() {
   const { t, locale } = useI18n();
   const caps = useMemo(() => probeCapabilities(), []);
   const [tool, navigate] = useTool();
+  const [visited, setVisited] = useState<ReadonlySet<ToolId>>(() => new Set([tool.id]));
+  useEffect(() => {
+    setVisited((prev) => (prev.has(tool.id) ? prev : new Set([...prev, tool.id])));
+  }, [tool.id]);
+
   const [dragging, setDragging] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const toastSeq = useRef(0);
+  const showToast = useCallback((text: string) => {
+    setToast({ id: ++toastSeq.current, text });
+  }, []);
+
   const [imageActivity, setImageActivity] = useState<ToolActivity>(IDLE);
   const [imageToolActivity, setImageToolActivity] = useState<Record<ImageToolId, ToolActivity>>({
     'compress-images': IDLE,
@@ -61,11 +88,15 @@ export function App() {
     'resize-images': IDLE,
   });
   const onImageToolActivity = useCallback((id: ImageToolId, activity: ToolActivity) => {
-    setImageToolActivity((prev) =>
-      prev[id].count === activity.count && prev[id].busy === activity.busy
+    setImageToolActivity((prev) => {
+      const cur = prev[id];
+      return cur.count === activity.count &&
+        cur.busy === activity.busy &&
+        cur.settled === activity.settled &&
+        cur.total === activity.total
         ? prev
-        : { ...prev, [id]: activity },
-    );
+        : { ...prev, [id]: activity };
+    });
   }, []);
   const imageToolsBusy = Object.values(imageToolActivity).some((activity) => activity.busy);
   /** 后台标签页里转完了：标题挂个 ✅，切回来就摘掉 */
@@ -87,15 +118,20 @@ export function App() {
           sink(pending.files, pending.text);
         }
       },
-      toast: (message) => setToast(message),
+      toast: showToast,
     }),
-    [],
+    [showToast],
   );
 
   const toolTitle = t(`tool.${tool.id}.title` as MessageKey);
   /** 标签页标题和 og:title 共用的基础标题 */
   const baseTitle =
     tool.id === 'pdf-to-word' ? t('app.docTitle') : t('tool.docTitle', { tool: toolTitle });
+  /** 当前工具页的完整描述：head meta 与 SeoContent JSON-LD 共用 */
+  const description =
+    tool.id === 'pdf-to-word'
+      ? t('meta.description')
+      : `${t(`tool.${tool.id}.lede` as MessageKey)} ${t('meta.suffix')}`;
 
   /**
    * 文件先问当前工具收不收；一个都收不下的话，找能收的工具切过去再交给它。
@@ -108,32 +144,79 @@ export function App() {
         if (target !== null && target.id !== tool.id) {
           pendingRef.current = { files, text };
           navigate(target);
-          setToast(t('drop.switched', { tool: t(`tool.${target.id}.title` as MessageKey) }));
+          showToast(t('drop.switched', { tool: t(`tool.${target.id}.title` as MessageKey) }));
           return true;
         }
       }
       return sinkRef.current?.(files, text) ?? false;
     },
-    [navigate, t, tool],
+    [navigate, showToast, t, tool],
   );
   const deliverRef = useRef(deliver);
   deliverRef.current = deliver;
+  const readErrorRef = useRef(t('error.read-file'));
+  readErrorRef.current = t('error.read-file');
 
   const pdfJobs = pdfQueue.jobs;
   const pdfSettled = pdfJobs.filter((j) => j.status !== 'running' && j.status !== 'queued').length;
+  const pdfBusy = pdfSettled < pdfJobs.length;
   const docJobs = docQueue.jobs;
   const docSettled = docJobs.filter((j) => j.status !== 'running' && j.status !== 'queued').length;
-  const busy =
-    pdfSettled < pdfJobs.length ||
-    docSettled < docJobs.length ||
-    imageActivity.busy ||
-    imageToolsBusy;
+  const docBusy = docSettled < docJobs.length;
+  const busy = pdfBusy || docBusy || imageActivity.busy || imageToolsBusy;
+
+  // 记录各队列进入本轮忙碌时的已完成基数：标题栏只统计当前未完成批次，不被旧任务干扰
+  const pdfBatchBase = useRef(0);
+  if (!pdfBusy) pdfBatchBase.current = pdfSettled;
+  else pdfBatchBase.current = Math.min(pdfBatchBase.current, pdfSettled);
+
+  const docBatchBase = useRef(0);
+  if (!docBusy) docBatchBase.current = docSettled;
+  else docBatchBase.current = Math.min(docBatchBase.current, docSettled);
+
+  const imgBatchBase = useRef<Record<ImageToolId, number>>({
+    'compress-images': 0,
+    'convert-images': 0,
+    'resize-images': 0,
+  });
+  for (const id of ['compress-images', 'convert-images', 'resize-images'] as const) {
+    const act = imageToolActivity[id];
+    const settled = act.settled ?? 0;
+    if (!act.busy) imgBatchBase.current[id] = settled;
+    else imgBatchBase.current[id] = Math.min(imgBatchBase.current[id], settled);
+  }
+
+  let titleSettled = 0;
+  let titleTotal = 0;
+  if (pdfBusy) {
+    titleSettled += pdfSettled - pdfBatchBase.current;
+    titleTotal += pdfJobs.length - pdfBatchBase.current;
+  }
+  if (docBusy) {
+    titleSettled += docSettled - docBatchBase.current;
+    titleTotal += docJobs.length - docBatchBase.current;
+  }
+  if (imageActivity.busy) {
+    titleSettled += imageActivity.settled ?? 0;
+    titleTotal += imageActivity.total ?? 0;
+  }
+  for (const id of ['compress-images', 'convert-images', 'resize-images'] as const) {
+    const act = imageToolActivity[id];
+    if (act.busy) {
+      const base = imgBatchBase.current[id];
+      titleSettled += Math.max(0, (act.settled ?? 0) - base);
+      titleTotal += Math.max(0, (act.total ?? 0) - base);
+    }
+  }
+
+  // ToolNav 只看 count 和 busy，过滤掉图片逐张进度波动，避免每张图完成都重绘导航
+  const prevNavActivity = useRef<Record<ToolId, ToolActivity> | null>(null);
   const toolActivity = useMemo<Record<ToolId, ToolActivity>>(() => {
     const summarize = (jobs: readonly { readonly status: string }[]): ToolActivity => ({
       count: jobs.length,
       busy: jobs.some((job) => job.status === 'running' || job.status === 'queued'),
     });
-    return {
+    const next: Record<ToolId, ToolActivity> = {
       'pdf-to-word': summarize(
         pdfJobs.filter((job) => job.options.output === 'docx' || job.options.output === 'both'),
       ),
@@ -143,9 +226,32 @@ export function App() {
       'pdf-to-images': summarize(pdfJobs.filter((job) => job.options.output === 'images')),
       'word-to-pdf': summarize(docJobs.filter((job) => job.source === 'word')),
       'markdown-to-pdf': summarize(docJobs.filter((job) => job.source === 'markdown')),
-      'images-to-pdf': imageActivity,
-      ...imageToolActivity,
+      'images-to-pdf': { count: imageActivity.count, busy: imageActivity.busy },
+      'compress-images': {
+        count: imageToolActivity['compress-images'].count,
+        busy: imageToolActivity['compress-images'].busy,
+      },
+      'convert-images': {
+        count: imageToolActivity['convert-images'].count,
+        busy: imageToolActivity['convert-images'].busy,
+      },
+      'resize-images': {
+        count: imageToolActivity['resize-images'].count,
+        busy: imageToolActivity['resize-images'].busy,
+      },
     };
+    const prev = prevNavActivity.current;
+    if (
+      prev !== null &&
+      TOOLS.every(
+        (each) =>
+          prev[each.id].count === next[each.id].count && prev[each.id].busy === next[each.id].busy,
+      )
+    ) {
+      return prev;
+    }
+    prevNavActivity.current = next;
+    return next;
   }, [docJobs, imageActivity, imageToolActivity, pdfJobs]);
 
   // 页面空闲时先把转换 Worker（含 pdf.js，约 2 MB，压缩后约 640 KB）拉起来，第一次转换不用等下载；
@@ -168,10 +274,14 @@ export function App() {
   // 整页都是投放区：拖着文件进来时盖一层全屏提示，松手交给当前工具；Ctrl+V 粘贴同样接住
   useEffect(() => {
     let depth = 0;
+    const resetDrag = (): void => {
+      depth = 0;
+      setDragging(false);
+    };
     const hasFiles = (e: DragEvent): boolean =>
       Array.from(e.dataTransfer?.types ?? []).includes('Files');
     const onEnter = (e: DragEvent): void => {
-      if (!hasFiles(e)) return;
+      if (hasOpenDialog() || !hasFiles(e)) return;
       depth++;
       setDragging(true);
     };
@@ -181,20 +291,28 @@ export function App() {
       if (depth === 0) setDragging(false);
     };
     const onOver = (e: DragEvent): void => {
-      if (hasFiles(e)) e.preventDefault();
+      if (hasOpenDialog() || !hasFiles(e)) return;
+      e.preventDefault();
     };
     const onDrop = (e: DragEvent): void => {
-      if (!hasFiles(e)) return;
+      if (hasOpenDialog() || !hasFiles(e)) return;
       e.preventDefault();
-      depth = 0;
-      setDragging(false);
+      resetDrag();
       // 拖进来的是文件夹就展开成里面的文件（要在事件里同步取条目，再异步读）
       const dropped = droppedFiles(e.dataTransfer);
       if (Array.isArray(dropped)) deliverRef.current(dropped);
-      else void dropped.then((files) => deliverRef.current(files));
+      else {
+        void dropped.then(
+          (files) => deliverRef.current(files),
+          () => showToast(readErrorRef.current),
+        );
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && depth > 0) resetDrag();
     };
     const onPaste = (e: ClipboardEvent): void => {
-      if (isEditable(e.target)) return;
+      if (hasOpenDialog() || isEditable(e.target)) return;
       const files = [...(e.clipboardData?.files ?? [])];
       const text = files.length === 0 ? e.clipboardData?.getData('text/plain') : undefined;
       if (files.length === 0 && (text === undefined || text === '')) return;
@@ -204,17 +322,23 @@ export function App() {
     window.addEventListener('dragleave', onLeave);
     window.addEventListener('dragover', onOver);
     window.addEventListener('drop', onDrop);
+    window.addEventListener('dragend', resetDrag);
+    window.addEventListener('blur', resetDrag);
+    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('paste', onPaste);
     return () => {
       window.removeEventListener('dragenter', onEnter);
       window.removeEventListener('dragleave', onLeave);
       window.removeEventListener('dragover', onOver);
       window.removeEventListener('drop', onDrop);
+      window.removeEventListener('dragend', resetDrag);
+      window.removeEventListener('blur', resetDrag);
+      window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onPaste);
     };
-  }, []);
+  }, [showToast]);
 
-  // 提示条几秒后自己消失
+  // 提示条几秒后自己消失；同文案再次触发也会因 id 递增重新计时
   useEffect(() => {
     if (toast === null) return;
     const timer = setTimeout(() => setToast(null), TOAST_MS);
@@ -241,29 +365,22 @@ export function App() {
     };
   }, [attention]);
 
-  // 标签页标题跟着工具走；转换中带进度，关页面前拦一下
+  // 标签页标题跟着工具走；转换中只统计当前未完成批次（含图片工具），关页面前拦一下
   useEffect(() => {
     const base = baseTitle;
-    const total = pdfJobs.length + docJobs.length;
-    const settled = pdfSettled + docSettled;
-    if (busy && total > 0) document.title = `⏳ ${settled}/${total} · ${base}`;
+    if (busy && titleTotal > 0) document.title = `⏳ ${titleSettled}/${titleTotal} · ${base}`;
     else if (busy) document.title = `⏳ ${base}`;
     else if (attention) document.title = `${t('app.titleDone')} · ${base}`;
     else document.title = base;
-  }, [attention, busy, docJobs.length, docSettled, pdfJobs.length, pdfSettled, baseTitle, t]);
+  }, [attention, baseTitle, busy, t, titleSettled, titleTotal]);
 
-  // history.pushState 不会触发语言 Provider 的 effect：canonical、hreflang、描述和 Open Graph
-  // 都要跟着当前工具和语言主动同步，搜索引擎渲染 ?lang= 版本时拿到的才是对应语言的描述。
+  // 统一同步当前工具和语言的 canonical、hreflang、description、og:locale 和 Open Graph
   useEffect(() => {
     const page = new URL(location.pathname, location.origin);
     const canonical = new URL(page);
     if (new URLSearchParams(location.search).get('lang') === locale) {
       canonical.searchParams.set('lang', locale);
     }
-    const description =
-      tool.id === 'pdf-to-word'
-        ? t('meta.description')
-        : `${t(`tool.${tool.id}.lede` as MessageKey)} ${t('meta.suffix')}`;
     const head = document.head;
     const set = (selector: string, attribute: string, value: string): void => {
       head.querySelector(selector)?.setAttribute(attribute, value);
@@ -273,6 +390,7 @@ export function App() {
     set('meta[property="og:title"]', 'content', baseTitle);
     set('meta[property="og:description"]', 'content', description);
     set('meta[property="og:url"]', 'content', canonical.href);
+    set('meta[property="og:locale"]', 'content', OG_LOCALE[locale]);
     // hreflang：路径换成当前工具，各语言保留自己的 ?lang=
     for (const link of head.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')) {
       const lang = new URL(link.href).searchParams.get('lang');
@@ -280,7 +398,7 @@ export function App() {
       if (lang !== null) url.searchParams.set('lang', lang);
       link.href = url.href;
     }
-  }, [baseTitle, locale, t, tool.id]);
+  }, [baseTitle, description, locale, tool.id]);
 
   useEffect(() => {
     if (!busy) return;
@@ -344,6 +462,7 @@ export function App() {
 
               {TOOLS.map((each) => {
                 const active = each.id === tool.id;
+                if (!active && !visited.has(each.id)) return null;
                 return (
                   <div key={each.id} className="tool" hidden={!active}>
                     {each.group === 'from-pdf' && (
@@ -369,6 +488,7 @@ export function App() {
                       <ImageTool
                         tool={each as Tool & { readonly id: ImageToolId }}
                         active={active}
+                        mobile={caps.mobile}
                         onActivity={onImageToolActivity}
                       />
                     )}
@@ -379,7 +499,7 @@ export function App() {
 
             <Features group={tool.group} />
 
-            <SeoContent group={tool.group} />
+            <SeoContent group={tool.group} slug={tool.slug} description={description} />
           </main>
 
           <footer className="footer">
@@ -409,11 +529,13 @@ export function App() {
               </div>
             </div>
           )}
-          {toast !== null && (
-            <div className="toast" role="status" aria-live="polite">
-              {toast}
-            </div>
-          )}
+          <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+            {toast !== null && (
+              <div key={toast.id} className="toast">
+                {toast.text}
+              </div>
+            )}
+          </div>
         </div>
       </ShellContext.Provider>
     </CompatGate>

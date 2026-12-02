@@ -24,23 +24,31 @@ const byName = (a: FileSystemEntry, b: FileSystemEntry): number =>
 async function walk(entry: FileSystemEntry, out: File[]): Promise<void> {
   if (out.length >= MAX_FILES || ignored(entry.name)) return;
   if (entry.isFile) {
-    const file = await new Promise<File>((resolve, reject) =>
-      (entry as FileSystemFileEntry).file(resolve, reject),
-    );
-    relativePaths.set(file, entry.fullPath.replace(/^\/+/, ''));
-    out.push(file);
+    try {
+      const file = await new Promise<File>((resolve, reject) =>
+        (entry as FileSystemFileEntry).file(resolve, reject),
+      );
+      relativePaths.set(file, entry.fullPath.replace(/^\/+/, ''));
+      out.push(file);
+    } catch {
+      /* 单个不可读条目跳过，不拖垮整批文件夹 */
+    }
     return;
   }
   if (!entry.isDirectory) return;
   const reader = (entry as FileSystemDirectoryEntry).createReader();
   const children: FileSystemEntry[] = [];
   // readEntries 一次只给一批（Chrome 每批 100 个），读到空为止
-  for (;;) {
-    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
-      reader.readEntries(resolve, reject),
-    );
-    if (batch.length === 0) break;
-    children.push(...batch);
+  try {
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) =>
+        reader.readEntries(resolve, reject),
+      );
+      if (batch.length === 0) break;
+      children.push(...batch);
+    }
+  } catch {
+    return;
   }
   for (const child of children.sort(byName)) await walk(child, out);
 }

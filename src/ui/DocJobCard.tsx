@@ -7,13 +7,21 @@ import { formatSize } from './format.ts';
 
 interface DocJobCardProps {
   readonly job: DocJob;
+  /** 当前面板设置与这份已完成任务提交时的设置不同：显示轻量的"按当前设置重转" */
+  readonly settingsChanged?: boolean;
   readonly onCancel: (id: string) => void;
   readonly onRetry: (id: string) => void;
   readonly onRemove: (id: string) => void;
 }
 
 /** Word / Markdown 转 PDF 的任务卡：进度、结果、下载；比 PDF 那边简单，没有报告和密码 */
-export function DocJobCard({ job, onCancel, onRetry, onRemove }: DocJobCardProps) {
+export function DocJobCard({
+  job,
+  settingsChanged = false,
+  onCancel,
+  onRetry,
+  onRemove,
+}: DocJobCardProps) {
   const { t, tn, locale } = useI18n();
   const running = job.status === 'running' || job.status === 'queued';
   const tool = job.source === 'word' ? 'word-to-pdf' : 'markdown-to-pdf';
@@ -48,6 +56,7 @@ export function DocJobCard({ job, onCancel, onRetry, onRemove }: DocJobCardProps
     job.finishedAt - job.startedAt >= 1000
       ? t('job.duration', { time: formatClock(job.finishedAt - job.startedAt) })
       : null;
+  const percent = Math.round(job.fraction * 100);
 
   return (
     <article className={`job job--${job.status}`}>
@@ -63,8 +72,18 @@ export function DocJobCard({ job, onCancel, onRetry, onRemove }: DocJobCardProps
         </div>
         <div className="job__actions">
           {running && (
-            <button className="btn btn--ghost" type="button" onClick={() => onCancel(job.id)}>
+            <button
+              className="btn btn--ghost"
+              type="button"
+              disabled={job.cancelling === true}
+              onClick={() => onCancel(job.id)}
+            >
               {t('job.cancel')}
+            </button>
+          )}
+          {job.status === 'done' && settingsChanged && (
+            <button className="btn btn--ghost" type="button" onClick={() => onRetry(job.id)}>
+              {t('job.reconvert')}
             </button>
           )}
           {job.status === 'done' && job.result && (
@@ -78,7 +97,12 @@ export function DocJobCard({ job, onCancel, onRetry, onRemove }: DocJobCardProps
             </a>
           )}
           {(job.status === 'error' || job.status === 'cancelled') && !invalid && (
-            <button className="btn btn--ghost" type="button" onClick={() => onRetry(job.id)}>
+            <button
+              className="btn btn--ghost"
+              type="button"
+              aria-label={t('job.retry.named', { name: job.file.name })}
+              onClick={() => onRetry(job.id)}
+            >
               {t('job.retry')}
             </button>
           )}
@@ -106,7 +130,7 @@ export function DocJobCard({ job, onCancel, onRetry, onRemove }: DocJobCardProps
               className="btn btn--icon"
               type="button"
               onClick={() => onRemove(job.id)}
-              aria-label={t('job.remove')}
+              aria-label={t('job.remove.named', { name: job.file.name })}
               title={t('job.remove')}
             >
               ×
@@ -116,8 +140,15 @@ export function DocJobCard({ job, onCancel, onRetry, onRemove }: DocJobCardProps
       </header>
 
       <div className="job__progress">
-        <div className="bar">
-          <div className="bar__fill" style={{ width: `${Math.round(job.fraction * 100)}%` }} />
+        <div
+          className="bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-label={job.file.name}
+        >
+          <div className="bar__fill" style={{ width: `${percent}%` }} />
         </div>
         <div className="job__status">
           <span className="job__live" aria-live="polite">

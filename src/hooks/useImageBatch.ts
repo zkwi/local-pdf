@@ -45,10 +45,16 @@ export const retryable = (error: ImageFailure | undefined): boolean =>
   error === 'memory' || error === 'crashed' || error === 'unknown' || error === 'encode';
 
 export const isSvgItem = (item: ImageItem): boolean =>
-  item.header?.format === 'svg' || item.file.type === 'image/svg+xml';
+  item.header?.format === 'svg' ||
+  item.file.type === 'image/svg+xml' ||
+  /\.svg$/i.test(item.file.name);
 
 /** 加图或改设置后稍等一下再开始：连着拖几批、连着点几下设置时只处理一遍 */
 const AUTO_START_MS = 300;
+/** 嗅探结果合并刷新间隔：拖入几百张图时把 N 次全列表重渲染合并为几次 */
+const SNIFF_FLUSH_MS = 50;
+const SNIFF_INITIAL_BYTES = 64 * 1024;
+const SNIFF_EXPANDED_BYTES = 512 * 1024;
 
 let seq = 0;
 
@@ -56,6 +62,33 @@ const revoke = (item: ImageItem): void => {
   URL.revokeObjectURL(item.url);
   if (item.result !== undefined) URL.revokeObjectURL(item.result.url);
 };
+
+/** 优先只读前 64 KB；仅当 JPEG 头部 EXIF/ICC 很大缺 SOF、或 GIF 前 64 KB 还没见到第二帧时扩到 512 KB */
+async function sniffFileHeader(file: File): Promise<ImageHeader> {
+  const first = await file.slice(0, SNIFF_INITIAL_BYTES).arrayBuffer();
+  const header = sniffImage(new Uint8Array(first));
+  const needsMore =
+    (header.format === 'jpeg' && (header.width === undefined || header.height === undefined)) ||
+    (header.format === 'gif' && !header.animated);
+  if (needsMore && file.size > SNIFF_INITIAL_BYTES) {
+    const expanded = await file.slice(0, SNIFF_EXPANDED_BYTES).arrayBuffer();
+    return sniffImage(new Uint8Array(expanded));
+  }
+  return header;
+}
+
+function applyHeader(item: ImageItem, header: ImageHeader): ImageItem {
+  const shown = displaySize(header);
+  return {
+    ...item,
+    header,
+    width: item.width ?? shown?.width,
+    height: item.height ?? shown?.height,
+    ...(header.animated && item.status === 'ready'
+      ? { status: 'skipped' as const, error: 'animated' as const }
+      : {}),
+  };
+}
 
 interface Options {
   readonly prefix: string;
@@ -79,7 +112,14 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
   const [paused, setPaused] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const generation = useRef(0);
+  /** 清空代数：clear() 时加一，立刻中止上一批还在排队读文件头的嗅探链 */
+  const clearGen = useRef(0);
   const sniffing = useRef<Promise<void>>(Promise.resolve());
+  const sniffCache = useRef(new Map<string, ImageHeader>());
+  const sniffInflight = useRef(new Map<string, Promise<ImageHeader | null>>());
+  const pendingHeaders = useRef(new Map<string, ImageHeader>());
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unmountedRef = useRef(false);
   const jobRef = useRef(job);
   jobRef.current = job;
   const jobKey = JSON.stringify(job);
@@ -88,15 +128,62 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
     setItems((prev) => prev.map((item) => (item.id === id ? fn(item) : item)));
   }, []);
 
+  const flushSniffed = useCallback((): void => {
+    if (flushTimer.current !== null) {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
+    if (pendingHeaders.current.size === 0) return;
+    const batch = new Map(pendingHeaders.current);
+    pendingHeaders.current.clear();
+    setItems((prev) => {
+      let changed = false;
+      const next = prev.map((item) => {
+        const header = batch.get(item.id);
+        if (header === undefined) return item;
+        changed = true;
+        return applyHeader(item, header);
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const scheduleFlush = useCallback((): void => {
+    if (flushTimer.current !== null) return;
+    flushTimer.current = setTimeout(flushSniffed, SNIFF_FLUSH_MS);
+  }, [flushSniffed]);
+
+  const sniffItem = useCallback(async (id: string, file: File): Promise<ImageHeader | null> => {
+    const cached = sniffCache.current.get(id);
+    if (cached !== undefined) return cached;
+    const existing = sniffInflight.current.get(id);
+    if (existing !== undefined) return existing;
+    const promise = sniffFileHeader(file)
+      .then((header) => {
+        sniffCache.current.set(id, header);
+        return header;
+      })
+      .catch(() => null)
+      .finally(() => {
+        sniffInflight.current.delete(id);
+      });
+    sniffInflight.current.set(id, promise);
+    return promise;
+  }, []);
+
   /** 正在跑的这一轮作废，已有结果放回待处理（读不了的格式不用重来） */
   const invalidate = useCallback(() => {
     generation.current++;
     controller.current?.abort();
+    for (const item of itemsRef.current) {
+      if (item.status === 'ready' || item.status === 'skipped') continue;
+      if (item.status === 'failed' && !retryable(item.error)) continue;
+      if (item.result !== undefined) URL.revokeObjectURL(item.result.url);
+    }
     setItems((prev) =>
       prev.map((item) => {
         if (item.status === 'ready' || item.status === 'skipped') return item;
         if (item.status === 'failed' && !retryable(item.error)) return item;
-        if (item.result !== undefined) URL.revokeObjectURL(item.result.url);
         return { ...item, status: 'ready', result: undefined, error: undefined, detail: undefined };
       }),
     );
@@ -126,42 +213,42 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
       setItems((prev) => [...prev, ...created]);
       setPaused(false);
       // 只读文件头：格式、尺寸、是不是动图，列表里先显示出来。
-      // 一张接一张读，几百张一起拖进来时不会同时占几百 MB 内存
+      // 一张接一张读，几百张一起拖进来时不会同时占几百 MB 内存；结果按 ~50 ms 合并刷新。
+      const token = clearGen.current;
       for (const item of created) {
         sniffing.current = sniffing.current.then(async () => {
-          try {
-            const buffer = await item.file.slice(0, 512 * 1024).arrayBuffer();
-            const header = sniffImage(new Uint8Array(buffer));
-            const shown = displaySize(header);
-            patch(item.id, (current) => ({
-              ...current,
-              header,
-              width: current.width ?? shown?.width,
-              height: current.height ?? shown?.height,
-              ...(header.animated && current.status === 'ready'
-                ? { status: 'skipped' as const, error: 'animated' as const }
-                : {}),
-            }));
-          } catch {
-            /* 读不了的文件交给处理时再报错 */
-          }
+          if (unmountedRef.current || clearGen.current !== token) return;
+          if (!itemsRef.current.some((each) => each.id === item.id)) return;
+          const header = await sniffItem(item.id, item.file);
+          if (header === null || unmountedRef.current || clearGen.current !== token) return;
+          pendingHeaders.current.set(item.id, header);
+          scheduleFlush();
         });
       }
     },
-    [patch, prefix],
+    [prefix, scheduleFlush, sniffItem],
   );
 
   const remove = useCallback((id: string): void => {
-    setItems((prev) => {
-      const target = prev.find((item) => item.id === id);
-      if (target !== undefined) revoke(target);
-      return prev.filter((item) => item.id !== id);
-    });
+    const target = itemsRef.current.find((item) => item.id === id);
+    if (target !== undefined) revoke(target);
+    sniffCache.current.delete(id);
+    pendingHeaders.current.delete(id);
+    setItems((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const clear = useCallback((): void => {
     generation.current++;
+    clearGen.current++;
     controller.current?.abort();
+    if (flushTimer.current !== null) {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
+    pendingHeaders.current.clear();
+    sniffCache.current.clear();
+    sniffInflight.current.clear();
+    sniffing.current = Promise.resolve();
     for (const item of itemsRef.current) revoke(item);
     setItems([]);
     setPaused(false);
@@ -187,21 +274,28 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
 
   const resume = useCallback((): void => setPaused(false), []);
 
-  /** 处理一张：SVG 先在主线程按最终尺寸画成 PNG；Worker 解不了的再用 <img> 兜底一次 */
+  /** 处理一张：入池前先完成快速 64 KB 头嗅探以拿到准确像素预算；SVG 在主线程光栅化；Worker 解不了时用 <img> 兜底 */
   const processOne = useCallback(
     async (
       item: ImageItem,
       options: ImageJobOptions,
       signal: AbortSignal,
-    ): Promise<ProcessResult> => {
-      if (isSvgItem(item)) {
+    ): Promise<{ readonly result: ProcessResult; readonly header: ImageHeader | null }> => {
+      let header = item.header ?? sniffCache.current.get(item.id) ?? null;
+      if (header === null) {
+        header = await sniffItem(item.id, item.file);
+        if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
+      }
+      if (header?.animated) throw new ImageJobError('animated', 'animated');
+      const svg = header?.format === 'svg' || isSvgItem(item);
+      if (svg) {
         const intrinsic = svgIntrinsicSize(await item.file.text());
         const plan = limitPlan(planResize(intrinsic, options, true), maxPixels);
         const canvas = await renderSvg(item.file, plan, intrinsic, signal);
         const png = await canvas.convertToBlob({ type: 'image/png' });
         canvas.width = 0;
         canvas.height = 0;
-        return processInWorker(
+        const result = await processInWorker(
           {
             file: png,
             options,
@@ -211,32 +305,38 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
           },
           signal,
         );
+        return { result, header };
       }
-      // 文件头里读到了尺寸就按它给 Worker 池记账，读不到按单张上限算
-      const pixels =
-        item.width !== undefined && item.height !== undefined
-          ? item.width * item.height
-          : undefined;
+      // 文件头里读到了尺寸就按它给 Worker 池记账，让桌面端跑满 3 Worker 并发
+      const shown = header !== null ? displaySize(header) : null;
+      const width = item.width ?? shown?.width;
+      const height = item.height ?? shown?.height;
+      const pixels = width !== undefined && height !== undefined ? width * height : undefined;
       try {
-        return await processInWorker({ file: item.file, options, maxPixels, pixels }, signal);
+        const result = await processInWorker(
+          { file: item.file, options, maxPixels, pixels },
+          signal,
+        );
+        return { result, header };
       } catch (error) {
         // Worker 解不了、但 <img> 也许能显示（Safari 的 HEIC、TIFF）：主线程画成 PNG 再试一次
         if (!(error instanceof ImageJobError && error.code === 'decode')) throw error;
         const png = await decodeWithImage(item.file, maxPixels, signal).catch(() => {
           throw error;
         });
-        return processInWorker(
+        const result = await processInWorker(
           {
             file: png,
             options,
             maxPixels,
-            rasterized: { format: item.header?.format ?? 'unknown', sized: false },
+            rasterized: { format: header?.format ?? 'unknown', sized: false },
           },
           signal,
         );
+        return { result, header };
       }
     },
-    [maxPixels],
+    [maxPixels, sniffItem],
   );
 
   /** 处理一张并把结果写回列表；出错也在这里落定，不往外抛 */
@@ -244,16 +344,20 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
     async (item: ImageItem, options: ImageJobOptions, signal: AbortSignal, gen: number) => {
       patch(item.id, (current) => ({ ...current, status: 'processing' }));
       try {
-        const result = await processOne(item, options, signal);
-        if (gen !== generation.current) return;
+        const { result, header } = await processOne(item, options, signal);
+        if (unmountedRef.current || gen !== generation.current) return;
+        if (!itemsRef.current.some((each) => each.id === item.id)) return;
+        // 在状态更新器外面创建对象 URL，避免 StrictMode 双调更新器导致 URL 泄漏
+        const url = URL.createObjectURL(result.blob);
         patch(item.id, (current) => ({
           ...current,
+          header: current.header ?? header,
           status: result.kept ? 'kept' : 'done',
           width: current.width ?? result.sourceWidth,
           height: current.height ?? result.sourceHeight,
           result: {
             blob: result.blob,
-            url: URL.createObjectURL(result.blob),
+            url,
             name: outputName(item.file.name, result.format),
             format: result.format,
             width: result.width,
@@ -263,6 +367,7 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
           },
         }));
       } catch (error) {
+        if (unmountedRef.current) return;
         if (signal.aborted || gen !== generation.current) {
           // 用户点了停止：这张放回待处理；改设置引起的中断，invalidate 已经处理过
           if (gen === generation.current) {
@@ -270,10 +375,12 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
           }
           return;
         }
+        const header = sniffCache.current.get(item.id) ?? null;
         const code: ImageFailure =
           error instanceof ImageJobError ? error.code : isSvgItem(item) ? 'decode' : 'unknown';
         patch(item.id, (current) => ({
           ...current,
+          header: current.header ?? header,
           status: code === 'animated' ? 'skipped' : 'failed',
           error: code,
           detail: error instanceof Error ? error.message : String(error),
@@ -313,7 +420,7 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
       await Promise.all(inflight);
     } finally {
       if (controller.current === abort) controller.current = null;
-      setRunning(false);
+      if (!unmountedRef.current) setRunning(false);
     }
   }, [lanes, settleOne]);
 
@@ -325,12 +432,19 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
     return () => clearTimeout(timer);
   }, [paused, pending, run, running]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      clearGen.current++;
       controller.current?.abort();
-    },
-    [],
-  );
+      if (flushTimer.current !== null) {
+        clearTimeout(flushTimer.current);
+        flushTimer.current = null;
+      }
+      for (const item of itemsRef.current) revoke(item);
+    };
+  }, []);
 
   return {
     items,

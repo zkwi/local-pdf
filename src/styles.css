@@ -12,16 +12,17 @@
   --border-strong: #cec5b4;
   --dot: color-mix(in srgb, var(--border-strong) 55%, transparent);
   --text: #1e1b16;
-  --text-dim: #6c6558;
-  --text-faint: #9c9385;
+  --text-dim: #605a4e;
+  --text-faint: #6e675a;
   --accent: #b5451b;
   --accent-deep: #8e3411;
+  --accent-text: #8e3411;
   --accent-soft: #f8e7db;
   --accent-glow: rgb(181 69 27 / 16%);
   /* 铺在主色上的文字：浅色主题用白，暗色主题的主色偏亮，白字不够看，改用墨色 */
   --on-accent: #fff;
-  --ok: #2d7a4d;
-  --warn: #a26d0b;
+  --ok: #256e43;
+  --warn: #845500;
   --bad: #b23434;
   --radius: 14px;
   --radius-lg: 22px;
@@ -49,16 +50,17 @@
     --border-strong: #4a4439;
     --dot: color-mix(in srgb, var(--border-strong) 45%, transparent);
     --text: #ece6da;
-    --text-dim: #a59d8e;
-    --text-faint: #7a7365;
+    --text-dim: #aba394;
+    --text-faint: #968e80;
     --accent: #e48a5d;
     --accent-deep: #c9683b;
+    --accent-text: #f2a680;
     --accent-soft: #35231a;
     --accent-glow: rgb(228 138 93 / 18%);
     --on-accent: #1b120c;
     --ok: #6fc48f;
-    --warn: #d9a54b;
-    --bad: #e08080;
+    --warn: #e0ae52;
+    --bad: #e68a8a;
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
     --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 12px 32px -14px rgb(0 0 0 / 50%);
     --shadow-lg: 0 2px 4px rgb(0 0 0 / 30%), 0 28px 64px -28px rgb(0 0 0 / 70%);
@@ -226,7 +228,7 @@ h3 {
   padding: 6px 12px;
   border-radius: 999px;
   background: var(--accent-soft);
-  color: var(--accent-deep);
+  color: var(--accent-text);
   border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
   font-size: 12.5px;
   font-weight: 600;
@@ -342,20 +344,6 @@ h3 {
   gap: 12px 16px;
   padding: 14px 18px 0;
   border-top: 1px solid var(--border);
-}
-
-.panel__output {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.panel__output .segmented--large {
-  flex: 1 1 260px;
-  max-width: 440px;
 }
 
 .panel__more {
@@ -684,9 +672,10 @@ h3 {
 
 /* ---------- 分段选择器与"更多选项" ---------- */
 
-/* 分段选择器：普通尺寸给"更多选项"里用，大号带滑块的给输出格式用 */
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 3px;
   background: var(--surface-2);
@@ -711,8 +700,13 @@ h3 {
     box-shadow 0.2s;
 }
 
-.segmented__item:hover {
+.segmented__item:hover:not(:disabled) {
   color: var(--text);
+}
+
+.segmented__item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .segmented__item--on {
@@ -720,45 +714,6 @@ h3 {
   color: var(--text);
   font-weight: 600;
   box-shadow: var(--shadow-sm);
-}
-
-.segmented--large {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(var(--count, 3), minmax(0, 1fr));
-  gap: 0;
-  padding: 4px;
-  border-radius: 12px;
-}
-
-/* 滑块：宽度是 1/N，按 --index 平移到选中的那格 */
-.segmented--large::before {
-  content: '';
-  position: absolute;
-  top: 4px;
-  bottom: 4px;
-  left: 4px;
-  width: calc((100% - 8px) / var(--count, 3));
-  border-radius: 9px;
-  background: var(--surface);
-  box-shadow:
-    var(--shadow-sm),
-    0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
-  transform: translateX(calc(var(--index, 0) * 100%));
-  transition: transform 0.35s var(--ease);
-}
-
-.segmented--large .segmented__item {
-  position: relative;
-  padding: 11px 16px;
-  font-size: 15px;
-  border-radius: 9px;
-  background: none;
-  box-shadow: none;
-}
-
-.segmented--large .segmented__item--on {
-  color: var(--accent-deep);
 }
 
 /* "更多选项"展开后夹在面板顶栏和主体之间，用浅一档的底色区分 */
@@ -867,6 +822,7 @@ h3 {
   display: grid;
   gap: 6px;
   min-width: 0;
+  max-width: 100%;
   /* grid 子项默认拉伸，分段选择器要按内容宽度收着 */
   justify-items: start;
 }
@@ -1170,12 +1126,14 @@ h3 {
 }
 
 .job__stage {
+  flex: none;
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .job--running .job__stage {
-  color: var(--accent-deep);
+  color: var(--accent-text);
 }
 
 .job__message {
@@ -1184,6 +1142,13 @@ h3 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.job--error .job__message {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
 }
 
 .job__live {
@@ -1498,7 +1463,7 @@ h3 {
 }
 
 .faq__item summary:hover {
-  color: var(--accent-deep);
+  color: var(--accent-text);
 }
 
 .faq__item summary::-webkit-details-marker {
@@ -1638,6 +1603,11 @@ h3 {
   color: var(--text-dim);
 }
 
+.interstitial__hint {
+  color: var(--warn);
+  font-size: 13px !important;
+}
+
 .interstitial__actions {
   display: grid;
   gap: 8px;
@@ -1667,26 +1637,32 @@ h3 {
   border: 2px dashed var(--accent);
   border-radius: var(--radius-lg);
   background: var(--accent-soft);
-  color: var(--accent-deep);
+  color: var(--accent-text);
   font-size: 22px;
   font-weight: 700;
   text-align: center;
   box-shadow: 0 0 0 0 var(--accent-glow);
 }
 
-.toast {
+.toast-region {
   position: fixed;
   left: 50%;
   bottom: 28px;
   z-index: 60;
   transform: translateX(-50%);
+  width: max-content;
   max-width: min(520px, calc(100% - 32px));
+  pointer-events: none;
+}
+
+.toast {
   padding: 11px 18px;
   border-radius: 12px;
   background: var(--text);
   color: var(--bg);
   font-size: 13.5px;
   box-shadow: var(--shadow-lg);
+  pointer-events: auto;
 }
 
 /* JS 未执行时的静态内容（React 挂载后会被整体替换） */
@@ -1701,10 +1677,15 @@ h3 {
 
 .btn:focus-visible,
 .segmented__item:focus-visible,
+.panel__more:focus-visible,
 .job__toggle:focus-visible,
+.job__password input:focus-visible,
+.composer__name input:focus-visible,
 .link:focus-visible,
-.advanced__summary:focus-visible,
+.report summary:focus-visible,
+.report__feedback a:focus-visible,
 .faq__item summary:focus-visible,
+.footer__links a:focus-visible,
 .ghlink:focus-visible,
 .lang select:focus-visible,
 .field__row select:focus-visible,
@@ -1879,11 +1860,11 @@ h3 {
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translate(-50%, 10px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
-    transform: translate(-50%, 0);
+    transform: translateY(0);
   }
 }
 
@@ -1966,11 +1947,6 @@ h3 {
     align-items: start;
   }
 
-  .segmented--large .segmented__item {
-    padding: 10px 8px;
-    font-size: 14px;
-  }
-
   .seo {
     padding-left: 18px;
     padding-right: 18px;
@@ -1988,10 +1964,6 @@ h3 {
     margin-left: 0;
     width: 100%;
     justify-content: center;
-  }
-
-  .panel__output .segmented--large {
-    max-width: none;
   }
 
   .job__head {
@@ -2067,9 +2039,9 @@ h3 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  padding: 7px 8px;
+  padding: 7px 6px;
   border-radius: 999px;
   color: var(--text-dim);
   font-size: 13.5px;
@@ -2095,7 +2067,7 @@ h3 {
 .toolnav__item--on,
 .toolnav__item--on:hover {
   background: var(--surface);
-  color: var(--accent-deep);
+  color: var(--accent-text);
   box-shadow:
     var(--shadow-sm),
     0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent);
@@ -2144,11 +2116,11 @@ h3 {
   outline-offset: 2px;
 }
 
-/* 平板宽度：三组上下排，组名放左边 */
-@media (width <= 900px) {
+/* 窄桌面与平板宽度：三组上下排，组名放左边，避免 901–1050px 三列挤压截断标签 */
+@media (width <= 1060px) {
   .toolnav {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: 10px;
   }
 
   .toolnav__group {
@@ -2417,14 +2389,14 @@ h3 {
 }
 
 @media (width <= 560px) {
-  /* 手机：组名缩窄、图标去掉，三组仍各占一行，导航不至于占掉半屏 */
+  /* 手机：组名缩窄、图标去掉，三组仍各占一行，留出角标间距并避免组名压入胶囊 */
   .toolnav {
-    gap: 6px;
+    gap: 10px;
   }
 
   .toolnav__group {
-    grid-template-columns: 64px minmax(0, 1fr);
-    gap: 6px;
+    grid-template-columns: 5.4em minmax(0, 1fr);
+    gap: 8px;
   }
 
   .toolnav__label {
@@ -2505,6 +2477,25 @@ h3 {
 .thumb__tools button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Markdown 页已载入引用图片的紧凑状态栏 */
+.assets-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.assets-bar .link {
+  flex: none;
 }
 
 /* Markdown 页的内联编辑器 */
@@ -2711,17 +2702,29 @@ h3 {
 }
 
 .imgrow__name {
-  overflow: hidden;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
   color: var(--text);
   font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .imgrow__dir {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--text-faint);
   font-weight: 400;
+}
+
+.imgrow__file {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .imgrow__meta {
@@ -2775,7 +2778,7 @@ h3 {
 }
 
 .imgrow--processing .imgrow__status {
-  color: var(--accent-deep);
+  color: var(--accent-text);
 }
 
 .imgrow--failed .imgrow__status {
@@ -2984,7 +2987,7 @@ h3 {
 .compare {
   width: min(1100px, calc(100vw - 32px));
   max-width: none;
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -3001,7 +3004,7 @@ h3 {
 .compare__box {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto auto;
-  max-height: calc(100vh - 34px);
+  max-height: calc(100dvh - 34px);
 }
 
 .compare__head {
@@ -3043,7 +3046,7 @@ h3 {
 
 .compare__frame {
   position: relative;
-  width: min(100%, calc((100vh - 220px) * var(--ratio, 1.5)));
+  width: min(100%, calc((100dvh - 220px) * var(--ratio, 1.5)));
   aspect-ratio: var(--ratio, 1.5);
   user-select: none;
 }
@@ -3062,7 +3065,7 @@ h3 {
   pointer-events: none;
 }
 
-.compare__stage--actual .compare__img {
+.compare__img--pixelated {
   image-rendering: pixelated;
 }
 
@@ -3144,7 +3147,7 @@ h3 {
 
 .compare__side img {
   max-width: 100%;
-  max-height: calc(100vh - 260px);
+  max-height: calc(100dvh - 260px);
   border-radius: 8px;
   object-fit: contain;
 }
@@ -3194,13 +3197,11 @@ h3 {
   }
 
   /* 还没处理的行只有一个移除按钮，放在右上角，不再单独占一行 */
-  .imgrow--ready,
-  .imgrow--queued {
+  .imgrow--ready {
     grid-template-columns: 48px minmax(0, 1fr) auto;
   }
 
-  .imgrow--ready .imgrow__side,
-  .imgrow--queued .imgrow__side {
+  .imgrow--ready .imgrow__side {
     grid-column: auto;
   }
 
@@ -3236,8 +3237,10 @@ h3 {
 
   .compare {
     width: 100vw;
-    height: 100vh;
-    max-height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
     border-radius: 0;
   }
 

@@ -6,11 +6,13 @@ import { zhCN } from '../src/i18n/messages/zh-CN.ts';
 import { zhTW } from '../src/i18n/messages/zh-TW.ts';
 import {
   LOCALES,
+  TOOL_GROUP,
   TOOL_SLUGS,
   extractMessages,
   loadMessages,
   renderToolPage,
 } from '../scripts/prerender-tools.mjs';
+import { TOOLS } from '../src/ui/tools.ts';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf-8');
 const tables = { en, 'zh-CN': zhCN, 'zh-TW': zhTW, ja } as const;
@@ -71,5 +73,34 @@ describe('工具页静态 HTML', () => {
       expect(page).not.toContain(en['app.docTitle']);
       expect(page).not.toContain(zhCN['app.docTitle']);
     }
+  });
+
+  it('每个工具页的静态卖点、三步说明、Why 与 FAQ 均按工具组替换', () => {
+    for (const tool of TOOLS) {
+      if (tool.slug === '') continue;
+      expect(TOOL_GROUP[tool.slug], tool.slug).toBe(tool.group);
+    }
+
+    const imgPage = renderToolPage(html, 'compress-images', messages);
+    expect(imgPage).toContain(en['features.shrink.title']);
+    expect(imgPage).toContain(en['features.batch.title']);
+    expect(imgPage).toContain(en['seo.how.image.1']);
+    expect(imgPage).toContain(en['seo.how.image.2']);
+    expect(imgPage).toContain(en['seo.why.image']);
+    expect(imgPage).toContain(en['seo.faq.image.q1']);
+    expect(imgPage).toContain(en['seo.faq.image.a4']);
+    // PDF 专属的静态正文不能残留在图片工具页里
+    expect(imgPage).not.toContain(en['features.editable.title']);
+    expect(imgPage).not.toContain(en['seo.faq.q3']);
+    expect(imgPage).not.toContain(en['seo.how.1']);
+
+    const toPdfPage = renderToolPage(html, 'word-to-pdf', messages);
+    expect(toPdfPage).toContain(en['features.vector.title']);
+    expect(toPdfPage).toContain(en['features.compose.title']);
+    expect(toPdfPage).toContain(en['seo.how.topdf.1']);
+    expect(toPdfPage).toContain(en['seo.why.body']);
+    expect(toPdfPage).toContain(en['seo.faq.q6']);
+    expect(toPdfPage).not.toContain(en['features.editable.title']);
+    expect(toPdfPage).not.toContain(en['seo.how.1']);
   });
 });

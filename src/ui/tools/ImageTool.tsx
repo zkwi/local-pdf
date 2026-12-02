@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { canEncode } from '../../core/image/encode.ts';
 import { directoryOf } from '../../core/image/plan.ts';
-import { useImageBatch } from '../../hooks/useImageBatch.ts';
+import { isSvgItem, useImageBatch } from '../../hooks/useImageBatch.ts';
 import { useI18n } from '../../i18n/index.tsx';
-import { probeCapabilities } from '../capabilities.ts';
+import type { MessageKey } from '../../i18n/index.tsx';
 import { DropZone } from '../DropZone.tsx';
 import { formatSize } from '../format.ts';
 import { fixSettings, IMAGE_DEFAULTS, toJob } from '../image-settings.ts';
@@ -31,9 +31,14 @@ const MAX_PIXELS_MOBILE = 16_000_000;
 const desktopLanes = (): number =>
   Math.min(3, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
 
+/** 三个图片工具共享一次 WebP 编码探测，不在挂载时重复建画布 */
+let webpProbe: Promise<boolean> | null = null;
+const probeWebp = (): Promise<boolean> => (webpProbe ??= canEncode('webp'));
+
 interface ImageToolProps {
   readonly tool: Tool & { readonly id: ImageToolId };
   readonly active: boolean;
+  readonly mobile: boolean;
   readonly onActivity: (id: ImageToolId, activity: ToolActivity) => void;
 }
 
@@ -41,31 +46,46 @@ interface ImageToolProps {
  * 图片压缩 / 格式转换 / 改尺寸：同一个组件，按工具换设置。
  * 拖进来就在 Worker 里一张张处理（useImageBatch）；改了设置，已有结果作废并按新设置重做。
  */
-export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
+export const ImageTool = memo(function ImageTool({
+  tool,
+  active,
+  mobile,
+  onActivity,
+}: ImageToolProps) {
   const { t, tn } = useI18n();
   const { toast } = useShell();
-  const fix = useMemo(() => fixSettings(tool.id), [tool.id]);
+  const storedOptions = useMemo(() => ({ fix: fixSettings(tool.id) }), [tool.id]);
   const [settings, setSettings] = useStored<ImageSettings>(
     `local-pdf.${tool.id}`,
     IMAGE_DEFAULTS[tool.id],
-    { fix },
+    storedOptions,
   );
   const [webp, setWebp] = useState(true);
   const [zipping, setZipping] = useState(false);
   const [compareId, setCompareId] = useState<string | null>(null);
-  const caps = useMemo(() => probeCapabilities(), []);
   const job = useMemo(() => toJob(settings, tool.id), [settings, tool.id]);
   const batch = useImageBatch({
     prefix: `img-${tool.id}`,
     job,
-    maxPixels: caps.mobile ? MAX_PIXELS_MOBILE : MAX_PIXELS_DESKTOP,
-    lanes: caps.mobile ? 1 : desktopLanes(),
+    maxPixels: mobile ? MAX_PIXELS_MOBILE : MAX_PIXELS_DESKTOP,
+    lanes: mobile ? 1 : desktopLanes(),
   });
-  const { items, finished, busy, pending, settled } = batch;
+  const {
+    items,
+    finished,
+    busy,
+    pending,
+    settled,
+    add,
+    patch,
+    remove: batchRemove,
+    clear: batchClear,
+    retry,
+  } = batch;
 
   useEffect(() => {
     let alive = true;
-    void canEncode('webp').then((ok) => {
+    void probeWebp().then((ok) => {
       if (alive) setWebp(ok);
     });
     return () => {
@@ -73,13 +93,25 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
     };
   }, []);
 
-  const update = (change: Partial<ImageSettings>): void => {
-    const keys = Object.keys(change) as (keyof ImageSettings)[];
-    if (keys.every((key) => settings[key] === change[key])) return;
-    setSettings({ ...settings, ...change });
-  };
+  // 浏览器不能编码 WebP 时同步回写 settings.output，避免界面显示 JPG/原格式但底层仍按 WebP 跑
+  useEffect(() => {
+    if (!webp && settings.output === 'webp') {
+      const fallback = tool.id === 'convert-images' ? 'jpeg' : 'keep';
+      setSettings((prev) => (prev.output === 'webp' ? { ...prev, output: fallback } : prev));
+    }
+  }, [setSettings, settings.output, tool.id, webp]);
 
-  const { add } = batch;
+  const update = useCallback(
+    (change: Partial<ImageSettings>): void => {
+      setSettings((prev) => {
+        const keys = Object.keys(change) as (keyof ImageSettings)[];
+        if (keys.every((key) => prev[key] === change[key])) return prev;
+        return { ...prev, ...change };
+      });
+    },
+    [setSettings],
+  );
+
   const addFiles = useCallback(
     (files: readonly File[]): boolean => {
       const images = files.filter((file) => acceptsFile(tool, file));
@@ -92,15 +124,29 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
   );
   useFileSink(active, addFiles);
 
-  const remove = (id: string): void => {
-    batch.remove(id);
-    if (compareId === id) setCompareId(null);
-  };
+  const remove = useCallback(
+    (id: string): void => {
+      batchRemove(id);
+      setCompareId((current) => (current === id ? null : current));
+    },
+    [batchRemove],
+  );
 
-  const clear = (): void => {
-    batch.clear();
+  const clear = useCallback((): void => {
+    batchClear();
     setCompareId(null);
-  };
+  }, [batchClear]);
+
+  const onMeasured = useCallback(
+    (id: string, width: number, height: number) =>
+      patch(id, (current) => ({ ...current, width, height })),
+    [patch],
+  );
+
+  const onUnpreviewable = useCallback(
+    (id: string) => patch(id, (current) => ({ ...current, previewable: false })),
+    [patch],
+  );
 
   const downloadAll = async (): Promise<void> => {
     if (zipping || finished.length === 0) return;
@@ -128,24 +174,44 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
   };
 
   useEffect(() => {
-    onActivity(tool.id, { count: items.length, busy });
-  }, [busy, items.length, onActivity, tool.id]);
+    onActivity(tool.id, { count: items.length, busy, settled, total: items.length });
+  }, [busy, items.length, onActivity, settled, tool.id]);
 
-  const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
-  const before = finished.reduce((sum, item) => sum + item.file.size, 0);
-  const after = finished.reduce((sum, item) => sum + (item.result?.blob.size ?? 0), 0);
+  const totalSize = useMemo(() => items.reduce((sum, item) => sum + item.file.size, 0), [items]);
+  // 矢量图 SVG 和位图比体积没有意义，汇总增减率排除 SVG
+  const rasterFinished = useMemo(() => finished.filter((item) => !isSvgItem(item)), [finished]);
+  const before = useMemo(
+    () => rasterFinished.reduce((sum, item) => sum + item.file.size, 0),
+    [rasterFinished],
+  );
+  const after = useMemo(
+    () => rasterFinished.reduce((sum, item) => sum + (item.result?.blob.size ?? 0), 0),
+    [rasterFinished],
+  );
+  const totalAfter = useMemo(
+    () => finished.reduce((sum, item) => sum + (item.result?.blob.size ?? 0), 0),
+    [finished],
+  );
+  const failedCount = useMemo(
+    () => items.filter((item) => item.status === 'failed').length,
+    [items],
+  );
+  const skippedCount = useMemo(
+    () => items.filter((item) => item.status === 'skipped').length,
+    [items],
+  );
   const compareItem = items.find((item) => item.id === compareId);
+  const progressPercent = items.length > 0 ? Math.round((settled / items.length) * 100) : 0;
+
+  const extraIssues: string[] = [];
+  if (failedCount > 0) extraIssues.push(tn('img.summary.failed', failedCount));
+  if (skippedCount > 0) extraIssues.push(tn('img.summary.skipped', skippedCount));
 
   return (
     <div className="panel">
       <div className="panel__body">
         {items.length === 0 ? (
-          <DropZone
-            onFiles={addFiles}
-            kind="image-tools"
-            accept={tool.accept}
-            folder={!caps.mobile}
-          />
+          <DropZone onFiles={addFiles} kind="image-tools" accept={tool.accept} folder={!mobile} />
         ) : (
           <>
             {/* 只有一个「清空」：和标题放一行，说明另起一行，手机上不用单独占一整行 */}
@@ -167,13 +233,9 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
                   busy={busy}
                   onCompare={setCompareId}
                   onRemove={remove}
-                  onRetry={batch.retry}
-                  onMeasured={(id, width, height) =>
-                    batch.patch(id, (current) => ({ ...current, width, height }))
-                  }
-                  onUnpreviewable={(id) =>
-                    batch.patch(id, (current) => ({ ...current, previewable: false }))
-                  }
+                  onRetry={retry}
+                  onMeasured={onMeasured}
+                  onUnpreviewable={onUnpreviewable}
                 />
               ))}
             </ul>
@@ -182,7 +244,7 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
               compact
               kind="image-tools"
               accept={tool.accept}
-              folder={!caps.mobile}
+              folder={!mobile}
             />
           </>
         )}
@@ -193,32 +255,48 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
       {items.length > 0 && (
         <div className="panel__bar panel__bar--solo imgbar">
           {busy && (
-            <div className="imgbar__progress" aria-hidden="true">
-              <div
-                className="imgbar__fill"
-                style={{ width: `${Math.round((settled / items.length) * 100)}%` }}
-              />
+            <div
+              className="imgbar__progress"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPercent}
+              aria-label={t(`tool.${tool.id}.title` as MessageKey)}
+            >
+              <div className="imgbar__fill" style={{ width: `${progressPercent}%` }} />
             </div>
           )}
-          <p className="imgbar__summary" role="status" aria-live="polite">
+          <p className="imgbar__summary" role="status" aria-live={busy ? 'off' : 'polite'}>
             {busy ? (
               t('img.processing', { done: settled, total: items.length })
             ) : finished.length > 0 ? (
               <>
-                {t('img.summary.done', {
-                  count: finished.length,
-                  before: formatSize(before),
-                  after: formatSize(after),
-                })}
-                {before > 0 && (
-                  <b className={after <= before ? 'saving' : 'saving saving--worse'}>
-                    {' '}
-                    {after <= before
-                      ? t('img.saved', { percent: Math.round((1 - after / before) * 100) })
-                      : t('img.grew', { percent: Math.round((after / before - 1) * 100) })}
-                  </b>
+                {rasterFinished.length > 0 ? (
+                  <>
+                    {t('img.summary.done', {
+                      count: finished.length,
+                      before: formatSize(before),
+                      after: formatSize(after),
+                    })}
+                    {before > 0 && (
+                      <b className={after <= before ? 'saving' : 'saving saving--worse'}>
+                        {' '}
+                        {after <= before
+                          ? t('img.saved', { percent: Math.round((1 - after / before) * 100) })
+                          : t('img.grew', { percent: Math.round((after / before - 1) * 100) })}
+                      </b>
+                    )}
+                  </>
+                ) : (
+                  t('img.summary.doneSimple', {
+                    count: finished.length,
+                    size: formatSize(totalAfter),
+                  })
                 )}
+                {extraIssues.length > 0 && ` · ${extraIssues.join(' · ')}`}
               </>
+            ) : extraIssues.length > 0 ? (
+              extraIssues.join(' · ')
             ) : (
               tn('img.count', items.length)
             )}
@@ -275,4 +353,4 @@ export function ImageTool({ tool, active, onActivity }: ImageToolProps) {
       )}
     </div>
   );
-}
+});

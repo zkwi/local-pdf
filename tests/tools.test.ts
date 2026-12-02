@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_OPTIONS } from '../src/core/contracts/options.ts';
+import { matchesPdfOutput } from '../src/hooks/useConversionQueue.ts';
+import { isSvgItem } from '../src/hooks/useImageBatch.ts';
+import type { ImageItem } from '../src/hooks/useImageBatch.ts';
+import { DEFAULT_DOC_OPTIONS } from '../src/hooks/useToPdfQueue.ts';
+import { isDocOptionsDefault } from '../src/ui/DocOptionsPanel.tsx';
+import { isPdfOptionsDefault, resetPdfOptions } from '../src/ui/OptionsPanel.tsx';
 import { acceptsFile, isImageFile, routeTool, toolById } from '../src/ui/tools.ts';
+import { docOptionsDiffer } from '../src/ui/tools/DocToPdfTool.tsx';
+import { pdfOptionsDiffer } from '../src/ui/tools/PdfConvertTool.tsx';
 
 const file = (name: string, type = ''): File => new File(['x'], name, { type });
 
@@ -42,5 +51,86 @@ describe('拖错页面时的分流', () => {
   it('谁都收不下就返回 null', () => {
     expect(routeTool([file('a.exe')])).toBeNull();
     expect(routeTool([])).toBeNull();
+  });
+});
+
+describe('跨工具设置隔离与重转比对', () => {
+  it('PDF 转图片改 DPI / 页码范围不影响 Word / Markdown 默认态与重置', () => {
+    const withImageChanges = {
+      ...DEFAULT_OPTIONS,
+      pageImageDpi: 300,
+      pageImageFormat: 'jpeg' as const,
+      pageRange: '1-3',
+    };
+    expect(isPdfOptionsDefault(withImageChanges, 'docx', false)).toBe(true);
+    expect(isPdfOptionsDefault(withImageChanges, 'markdown', false)).toBe(true);
+    expect(isPdfOptionsDefault(withImageChanges, 'images', false)).toBe(false);
+
+    const withDocChanges = { ...DEFAULT_OPTIONS, ocr: 'off' as const, extractImages: false };
+    expect(isPdfOptionsDefault(withDocChanges, 'images', false)).toBe(true);
+    expect(isPdfOptionsDefault(withDocChanges, 'docx', false)).toBe(false);
+
+    // 重置 Word 设置时保留图片字段，重置图片设置时保留 Word 字段
+    const mixed = { ...withImageChanges, ocr: 'off' as const };
+    expect(resetPdfOptions(mixed, 'docx')).toMatchObject({
+      ocr: DEFAULT_OPTIONS.ocr,
+      pageImageDpi: 300,
+      pageRange: '1-3',
+    });
+    expect(resetPdfOptions(mixed, 'images')).toMatchObject({
+      ocr: 'off',
+      pageImageDpi: DEFAULT_OPTIONS.pageImageDpi,
+      pageRange: '',
+    });
+  });
+
+  it('Markdown 改纸张/字号不点亮 Word 页默认态，也不触发 Word 任务重转提示', () => {
+    const mdChanged = { ...DEFAULT_DOC_OPTIONS, pageSize: 'letter' as const, fontSize: 12 };
+    expect(isDocOptionsDefault('word', mdChanged, 'auto')).toBe(true);
+    expect(isDocOptionsDefault('markdown', mdChanged, 'auto')).toBe(false);
+    expect(docOptionsDiffer(DEFAULT_DOC_OPTIONS, mdChanged, 'word')).toBe(false);
+    expect(docOptionsDiffer(DEFAULT_DOC_OPTIONS, mdChanged, 'markdown')).toBe(true);
+    expect(
+      docOptionsDiffer(DEFAULT_DOC_OPTIONS, { ...DEFAULT_DOC_OPTIONS, cjk: 'ja' }, 'word'),
+    ).toBe(true);
+  });
+
+  it('PDF 任务仅在当前工具相关设置改变时提示重转，且 clearFinished 按输出隔离', () => {
+    const base = { ...DEFAULT_OPTIONS, output: 'docx' as const };
+    expect(pdfOptionsDiffer(base, { ...base, pageImageDpi: 300 }, 'docx')).toBe(false);
+    expect(pdfOptionsDiffer(base, { ...base, extractImages: false }, 'docx')).toBe(true);
+    expect(
+      pdfOptionsDiffer(
+        { ...DEFAULT_OPTIONS, output: 'images', pageRange: '1-2' },
+        { ...DEFAULT_OPTIONS, output: 'images', pageRange: ' 1-2 ' },
+        'images',
+      ),
+    ).toBe(false);
+    expect(
+      pdfOptionsDiffer(
+        { ...DEFAULT_OPTIONS, output: 'images', pageImageDpi: 150 },
+        { ...DEFAULT_OPTIONS, output: 'images', pageImageDpi: 300 },
+        'images',
+      ),
+    ).toBe(true);
+
+    expect(matchesPdfOutput('images', 'docx')).toBe(false);
+    expect(matchesPdfOutput('images', 'images')).toBe(true);
+    expect(matchesPdfOutput('both', 'docx')).toBe(true);
+    expect(matchesPdfOutput('both', 'markdown')).toBe(true);
+    expect(matchesPdfOutput('both', 'images')).toBe(false);
+  });
+
+  it('无 MIME 的 .svg 文件在读头前也能识别为 SVG', () => {
+    const item: ImageItem = {
+      id: 'x',
+      file: file('diagram.SVG', ''),
+      path: '',
+      url: '',
+      header: null,
+      previewable: true,
+      status: 'ready',
+    };
+    expect(isSvgItem(item)).toBe(true);
   });
 });

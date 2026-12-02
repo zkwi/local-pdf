@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { ImageNote } from '../../core/image/compress.ts';
 import { directoryOf } from '../../core/image/plan.ts';
 import type { EncodeFormat } from '../../core/image/plan.ts';
@@ -37,7 +38,7 @@ interface ImageRowProps {
 }
 
 /** 图片列表里的一行：缩略图、原图和结果的格式尺寸大小、提示、状态和操作 */
-export function ImageRow({
+export const ImageRow = memo(function ImageRow({
   item,
   tool,
   busy,
@@ -162,7 +163,11 @@ export function ImageRow({
             decoding="async"
             onLoad={(e) => {
               const { naturalWidth, naturalHeight } = e.currentTarget;
-              if (item.width !== naturalWidth || item.height !== naturalHeight) {
+              if (
+                naturalWidth > 0 &&
+                naturalHeight > 0 &&
+                (item.width !== naturalWidth || item.height !== naturalHeight)
+              ) {
                 onMeasured(item.id, naturalWidth, naturalHeight);
               }
             }}
@@ -175,7 +180,7 @@ export function ImageRow({
       <div className="imgrow__info">
         <span className="imgrow__name" title={item.path || item.file.name}>
           {dir !== '' && <span className="imgrow__dir">{dir}</span>}
-          {item.file.name}
+          <span className="imgrow__file">{item.file.name}</span>
         </span>
         <span className="imgrow__meta">
           <span>
@@ -239,6 +244,7 @@ export function ImageRow({
             <button
               type="button"
               className="btn btn--ghost btn--small"
+              aria-label={t('job.retry.named', { name: item.file.name })}
               onClick={() => onRetry(item.id)}
             >
               {t('job.retry')}
@@ -258,4 +264,4 @@ export function ImageRow({
       </div>
     </li>
   );
-}
+});

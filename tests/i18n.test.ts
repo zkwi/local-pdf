@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { interpolate } from '../src/i18n/index.tsx';
+import { interpolate, loadLocale } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
 import { ja } from '../src/i18n/messages/ja.ts';
 import { zhCN } from '../src/i18n/messages/zh-CN.ts';
@@ -96,5 +96,32 @@ describe('interpolate', () => {
     expect(interpolate('第 {page} / {total} 页', { page: 2, total: 9 })).toBe('第 2 / 9 页');
     expect(interpolate('{a} {b}', { a: 'x' })).toBe('x {b}');
     expect(interpolate('无占位', undefined)).toBe('无占位');
+  });
+});
+
+describe('按需加载语言包与术语一致性', () => {
+  it('loadLocale 能按需加载全部四种语言并缓存', async () => {
+    const loaded = {
+      'zh-CN': await loadLocale('zh-CN'),
+      'zh-TW': await loadLocale('zh-TW'),
+      en: await loadLocale('en'),
+      ja: await loadLocale('ja'),
+    };
+    expect(loaded['zh-CN']).toBe(zhCN);
+    expect(loaded['zh-TW']).toBe(zhTW);
+    expect(loaded.en).toBe(en);
+    expect(loaded.ja).toBe(ja);
+    expect(await loadLocale('en')).toBe(en);
+  });
+
+  it('日文与繁中常用术语保持统一', () => {
+    for (const [key, value] of Object.entries(ja)) {
+      expect(value, `ja.${key}`).not.toContain('ブラウザー');
+      expect(value, `ja.${key}`).not.toContain('コンピューター');
+    }
+    for (const [key, value] of Object.entries(zhTW)) {
+      expect(value, `zhTW.${key}`).not.toContain('掃描件');
+      expect(value, `zhTW.${key}`).not.toContain('示例');
+    }
   });
 });

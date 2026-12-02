@@ -1,9 +1,8 @@
-import { unzipSync } from 'fflate';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { ConvertOptions } from '../core/contracts/options.ts';
 import type { ConversionReport, MessageParams } from '../core/contracts/report.ts';
-import type { Job, JobOutput } from '../hooks/useConversionQueue.ts';
 import { formatPageRange } from '../core/util/page-range.ts';
+import type { Job, JobOutput } from '../hooks/useConversionQueue.ts';
 import { useI18n } from '../i18n/index.tsx';
 import type { I18n, MessageKey } from '../i18n/index.tsx';
 import { estimateRemainingMs, formatClock } from './eta.ts';
@@ -20,6 +19,8 @@ import { useShell } from './shell.tsx';
 
 interface JobCardProps {
   readonly job: Job;
+  /** 当前面板设置与这份已完成任务提交时的设置不同：显示轻量的"按当前设置重转" */
+  readonly settingsChanged?: boolean;
   readonly onCancel: (id: string) => void;
   /** patch 盖在当前设置上：输入密码，或者改成"只要文字"重试 */
   readonly onRetry: (id: string, patch?: Partial<ConvertOptions>) => void;
@@ -31,9 +32,16 @@ const LARGE_FILE_BYTES = 100 * 1024 * 1024;
 /** 估计剩余时间超过这个值也提示 */
 const SLOW_ETA_MS = 90_000;
 
-export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
+export function JobCard({
+  job,
+  settingsChanged = false,
+  onCancel,
+  onRetry,
+  onRemove,
+}: JobCardProps) {
   const { t, tn, locale, stageLabel, progressText, errorText } = useI18n();
   const { toast } = useShell();
+  const reportId = useId();
   const [password, setPassword] = useState('');
   const [showReport, setShowReport] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -57,6 +65,7 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
     try {
       let text: string;
       if (output.kind === 'markdown-bundle') {
+        const { unzipSync } = await import('fflate');
         const files = unzipSync(new Uint8Array(await output.blob.arrayBuffer()));
         const name = Object.keys(files).find((f) => f.toLowerCase().endsWith('.md'));
         if (name === undefined) throw new Error('no markdown in bundle');
@@ -124,6 +133,12 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
     !imagesOnly && (job.options.mode !== 'plain-text' || job.options.extractImages);
   /** 反馈链接按输出格式归到对应的工具页 */
   const tool = pdfToolId(job.options.output);
+  const percent = Math.round(job.progress.fraction * 100);
+  // 读屏播报只在阶段变化或终态时变化，百页 PDF 不会逐页轰炸读屏队列
+  const liveAnnouncement =
+    job.status === 'done' || job.status === 'error' || job.status === 'cancelled'
+      ? `${job.file.name}: ${statusText}`
+      : `${job.file.name}: ${stageLabel(job.progress.stage)}`;
 
   return (
     <article className={`job job--${job.status}`}>
@@ -139,8 +154,18 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
         </div>
         <div className="job__actions">
           {running && (
-            <button className="btn btn--ghost" type="button" onClick={() => onCancel(job.id)}>
+            <button
+              className="btn btn--ghost"
+              type="button"
+              disabled={job.cancelling === true}
+              onClick={() => onCancel(job.id)}
+            >
               {t('job.cancel')}
+            </button>
+          )}
+          {job.status === 'done' && settingsChanged && (
+            <button className="btn btn--ghost" type="button" onClick={() => onRetry(job.id)}>
+              {t('job.reconvert')}
             </button>
           )}
           {job.status === 'done' && markdownOutput !== undefined && (
@@ -168,7 +193,12 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
           {(job.status === 'error' || job.status === 'cancelled') &&
             !needsPassword &&
             job.error?.code !== 'invalid-pdf' && (
-              <button className="btn btn--ghost" type="button" onClick={() => onRetry(job.id)}>
+              <button
+                className="btn btn--ghost"
+                type="button"
+                aria-label={t('job.retry.named', { name: job.file.name })}
+                onClick={() => onRetry(job.id)}
+              >
                 {t('job.retry')}
               </button>
             )}
@@ -196,7 +226,7 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
               className="btn btn--icon"
               type="button"
               onClick={() => onRemove(job.id)}
-              aria-label={t('job.remove')}
+              aria-label={t('job.remove.named', { name: job.file.name })}
               title={t('job.remove')}
             >
               ×
@@ -206,20 +236,26 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
       </header>
 
       <div className="job__progress">
-        <div className="bar">
-          <div
-            className="bar__fill"
-            style={{ width: `${Math.round(job.progress.fraction * 100)}%` }}
-          />
+        <div
+          className="bar"
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-label={job.file.name}
+        >
+          <div className="bar__fill" style={{ width: `${percent}%` }} />
         </div>
         <div className="job__status">
-          {/* 每秒跳动的计时器放在朗读区外面，读屏不会每秒念一遍 */}
-          <span className="job__live" aria-live="polite">
+          <span className="job__live">
             {/* 完成时阶段名「完成」和「转换完成」是一个意思，只留后者（和转 PDF 的任务卡一样） */}
             {job.status !== 'done' && (
               <span className="job__stage">{stageLabel(job.progress.stage)}</span>
             )}
             <span className="job__message">{statusText}</span>
+          </span>
+          <span className="visually-hidden" role="status" aria-live="polite">
+            {liveAnnouncement}
           </span>
           {timeText !== null && (
             <span className="job__time">
@@ -297,11 +333,13 @@ export function JobCard({ job, onCancel, onRetry, onRemove }: JobCardProps) {
             type="button"
             onClick={() => setShowReport((v) => !v)}
             aria-expanded={showReport}
+            aria-controls={reportId}
           >
             {showReport ? t('job.report.hide') : t('job.report.show')}
           </button>
           {showReport && (
             <ReportView
+              id={reportId}
               report={job.result.report}
               imagesOnly={imagesOnly}
               feedbackHref={feedbackUrl(
