@@ -380,6 +380,7 @@ export function App() {
     set('meta[name="description"]', 'content', description);
     set('meta[property="og:title"]', 'content', baseTitle);
     set('meta[property="og:description"]', 'content', description);
+    set('meta[property="og:image:alt"]', 'content', t('meta.imageAlt'));
     set('meta[property="og:url"]', 'content', url);
     set('meta[property="og:locale"]', 'content', OG_LOCALE[locale]);
     for (const item of alternates(tool)) {
@@ -389,7 +390,7 @@ export function App() {
     head.querySelectorAll('meta[property="og:locale:alternate"]').forEach((tag, index) => {
       tag.setAttribute('content', OG_LOCALE[otherLocales[index]]);
     });
-  }, [baseTitle, description, locale, tool, unknown, url]);
+  }, [baseTitle, description, locale, t, tool, unknown, url]);
 
   useEffect(() => {
     if (!busy) return;

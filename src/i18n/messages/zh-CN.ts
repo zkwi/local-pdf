@@ -8,9 +8,9 @@ export const zhCN = {
   'app.noScript': '请启用 JavaScript 后刷新，以便在浏览器里转换文件。',
   'app.tagline': '你的 PDF 不出本机：转换全部在浏览器里完成，不上传。',
   'app.badgeLocal': '本地转换',
-  'app.badgeLocalTitle': '没有任何上传接口，断网也能用',
+  'app.badgeLocalTitle': '文件在浏览器里处理，无需上传',
   'app.language': '界面语言',
-  'app.docTitle': 'PDF 转 Word / Markdown，本地转换 · Local PDF',
+  'app.docTitle': 'PDF 转 Word（DOCX），支持扫描件 OCR · Local PDF',
 
   'drop.title': '把 PDF 拖到这里，或点击选择',
   'drop.hint': '支持多个文件\u00a0· 文件不会离开这台电脑',
@@ -81,18 +81,24 @@ export const zhCN = {
   'nav.activity.busy': '{tool}，正在处理 {count} 项',
   'tool.docTitle': '{tool}，本地转换 · Local PDF',
   'tool.pdf-to-word.title': 'PDF 转 Word',
-  'tool.pdf-to-word.lede':
-    '把 PDF 变成可以接着编辑的 .docx：段落、表格、图片、页眉页脚都重建，扫描件自动识别。',
+  'tool.pdf-to-word.lede': '将 PDF 转成可编辑的 Word 文档，重建段落、表格和图片，自动识别扫描页。',
+  'tool.pdf-to-markdown.docTitle': 'PDF 转 Markdown（.md），保留图片和表格 · Local PDF',
   'tool.pdf-to-markdown.title': 'PDF 转 Markdown',
-  'tool.pdf-to-markdown.lede': '同一套版面识别，输出 .md，有图片时连图片和坐标清单一起打包。',
+  'tool.pdf-to-markdown.lede':
+    '从 PDF 提取标题、列表和表格，保存为 .md 文件。扫描页自动 OCR，文中插图随 Markdown 一起打包。',
+  'tool.pdf-to-images.docTitle': 'PDF 转图片（PNG、JPG），可选页码和 DPI · Local PDF',
   'tool.pdf-to-images.title': 'PDF 转图片',
-  'tool.pdf-to-images.lede': '每页渲染成一张 PNG 或 JPEG，清晰度可选，多页打成 zip。',
+  'tool.pdf-to-images.lede':
+    '选择页码和清晰度，将 PDF 每页导出为 PNG 或 JPG 图片，多页自动打包为 ZIP。',
   'tool.word-to-pdf.title': 'Word 转 PDF',
-  'tool.word-to-pdf.lede': '.docx 在浏览器里排版后写成 PDF：文字可选中、可搜索，文件不上传。',
+  'tool.word-to-pdf.lede':
+    '将 Word（.docx）转成文字可选、可搜索的 PDF，沿用文档的纸张、页边距和页眉页脚。',
   'tool.markdown-to-pdf.title': 'Markdown 转 PDF',
-  'tool.markdown-to-pdf.lede': '拖入 .md（可以连同它引用的图片），或者直接粘贴 Markdown 文本。',
+  'tool.markdown-to-pdf.lede':
+    '粘贴 Markdown 或拖入 .md 文件和插图，生成可搜索的 PDF。支持表格、代码块和任务列表。',
   'tool.images-to-pdf.title': '图片转 PDF',
-  'tool.images-to-pdf.lede': '多张图片按顺序合成一个 PDF，拖动缩略图调整顺序，可旋转、可选纸张。',
+  'tool.images-to-pdf.lede':
+    '把多张 JPG、PNG 或 WebP 图片合成一个 PDF。每张图占一页，可排序、旋转和选择纸张。',
   'tool.word-to-pdf.hint':
     '不嵌字体，文件很小；页面尺寸、页边距和页眉页脚沿用文档设置。文本框、艺术字这类复杂排版可能有出入。',
   'tool.markdown-to-pdf.hint':
@@ -189,9 +195,20 @@ export const zhCN = {
   'docpdf.word.hint': '纸张、页边距和页眉页脚沿用文档里的设置。',
   'advanced.also.markdown': '同时生成 Markdown',
   'advanced.also.docx': '同时生成 Word',
-  'seo.how.topdf.1': '把 Word、Markdown 或图片拖进页面，或按 Ctrl+V 粘贴。',
-  'seo.how.topdf.2': '排版、分页和 PDF 写入全部在你的浏览器里完成，文件不会发到任何地方。',
-  'seo.how.topdf.3': '下载 PDF：文字可选中、可搜索；不嵌字体，文件很小。',
+  'seo.how.md.2': '在更多选项中选择是否提取插图和识别表格。扫描页可以使用 OCR。',
+  'seo.how.md.3':
+    '下载 .md 或解压 .markdown.zip，用 Markdown 编辑器打开，保持 assets 目录和文件在一起。',
+  'seo.how.write.1': '粘贴 Markdown 文本，或把 .md 文件和引用的本地图片一起拖入。',
+  'seo.how.write.2': '在更多选项中设置纸张、页边距和字号。已有结果时可按新设置重新转换。',
+  'seo.how.write.3': '下载 PDF，检查插图、表格和较长的代码行。',
+  'seo.how.merge.1': '选择要合并的照片、截图或扫描图片，每张图会成为一页。',
+  'seo.how.merge.2': '拖动缩略图调整顺序，旋转方向不对的图片。选择原图尺寸、A4 或 Letter 纸张。',
+  'seo.how.merge.3': '确认页边距和画质，生成并下载合并后的 PDF。',
+  'seo.how.convert.2': '选择 JPG、PNG 或 WebP。透明图片转成 JPG 时，可指定背景色。',
+  'seo.how.resize.2': '选定长边、宽、高或百分比。需要固定宽高时，输入像素尺寸并选择裁剪或留边。',
+  'seo.how.topdf.1': '选择一个或多个 Word（.docx）文档，也可以直接拖入。',
+  'seo.how.topdf.2': '浏览器读取文档中的纸张、页边距和页眉页脚设置，重新排版分页。',
+  'seo.how.topdf.3': '下载 PDF，核对换行、分页和复杂表格的位置。',
   'topdf.error.invalid': '文件不是有效的 Word 文档（.docx），或者已损坏',
   'topdf.editor.toggle': '直接粘贴或输入 Markdown',
   'topdf.editor.resume': '继续编辑刚才的 Markdown',
@@ -201,13 +218,66 @@ export const zhCN = {
   'topdf.editor.convert': '转成 PDF',
   'topdf.editor.clear': '清空',
   'features.vector.title': '文字可选中的矢量 PDF',
-  'features.vector.body': '不是整页截图：文字可选中、可搜索、可复制；不嵌字体，文件很小。',
-  'features.compose.title': '排好再转',
-  'features.compose.body':
-    '图片拖动排序、旋转、选纸张；Word 保留页眉页脚、编号和表格，Markdown 支持表格、代码块和任务列表。',
-  'seo.faq.q6': '能把 Word、Markdown、图片转成 PDF 吗？',
+  'features.vector.body': '正文可选中、搜索和复制，字体由 PDF 阅读器提供。',
+  'features.markdown.title': 'Markdown 与插图',
+  'features.markdown.body': '导出标题、列表和表格。提取的插图放在 assets/，可在本地编辑器中预览。',
+  'features.word.title': '沿用文档设置',
+  'features.word.body': '按 .docx 的纸张和页边距排版，保留表格和页眉页脚。',
+  'features.write.title': '代码、表格和图片',
+  'features.write.body': '支持代码块、任务列表和本地插图，可以选择纸张和正文字号。',
+  'features.pages.title': '一张图片一页',
+  'features.pages.body': '页面可贴合原图，也可把图片等比放到 A4 或 Letter 纸上。',
+  'features.formats.title': 'JPG、PNG、WebP',
+  'features.formats.body': 'PNG 和 WebP 可保留透明背景，转成 JPG 时可指定底色。',
+  'features.sizing.title': '按比例或像素调整',
+  'features.sizing.body': '按比例缩小整批图片，或指定宽高，选择居中裁剪或留边。',
+  'features.compose.title': '排序与旋转',
+  'features.compose.body': '拖动缩略图安排页序，单独旋转每张照片，按需要调整页边距。',
+  'seo.faq.md.q1': '为什么有时下载 .md，有时下载 ZIP？',
+  'seo.faq.md.a1':
+    '未提取到图片时直接下载 .md。有图片时，.markdown.zip 内含 Markdown、assets/ 图片目录和记录原页码与位置的 manifest.json。解压后一起移动，图片链接才有效。',
+  'seo.faq.md.q2': '识别出的表格在 Markdown 里是什么格式？',
+  'seo.faq.md.a2':
+    '常规表格使用 GitHub 风格的 Markdown 表格语法。含合并单元格的表格使用 HTML，建议在支持 HTML 的编辑器里预览。',
+  'seo.faq.docx.q1': '能直接转换旧版 .doc 文件吗？',
+  'seo.faq.docx.a1':
+    '只接受 .docx。请在 Word 或兼容编辑器里将 .doc 另存为 .docx，再拖入转换。只改扩展名无法转换格式。',
+  'seo.faq.docx.q2': 'PDF 的分页和 Word 里完全一样吗？',
+  'seo.faq.docx.a2':
+    '浏览器会按文档设置重新排版。字体、文本框、艺术字和复杂表格可能影响换行和分页。打印前请与 Word 原件对照。',
+  'seo.faq.text.q1': '能复制、搜索生成的 PDF 里的文字吗？',
+  'seo.faq.text.a1':
+    '文档中的文字会写成 PDF 文本，可以选中和搜索。插图里的文字仍是图片的一部分。字体不嵌入，显示效果可能因阅读器而异。',
+  'seo.faq.write.q1': 'Markdown 里的图片没显示，怎么办？',
+  'seo.faq.write.a1':
+    '请将 .md 所在文件夹连同图片一起拖入。例如引用 images/a.png 时，保留这个目录结构。也可以补加图片后重新转换。网页上的图片链接不会自动下载。',
+  'seo.faq.write.q2': '可以直接粘贴 Markdown 吗？',
+  'seo.faq.write.a2':
+    '可以。将文本粘贴到编辑器里，检查标题、列表、表格、代码块和任务列表，选好纸张和字号后生成 PDF。',
+  'seo.faq.merge.q1': '如何让照片按指定顺序合成一个 PDF？',
+  'seo.faq.merge.a1':
+    '缩略图的顺序就是页序。可按文件名排序、倒序，或拖动单张图片。方向不对时可逐张旋转 90°。',
+  'seo.faq.merge.q2': '合成的扫描件能选中或搜索文字吗？',
+  'seo.faq.merge.a2':
+    '图片合成只把每张图放到 PDF 的一页，不执行 OCR。需要提取文字时，可把生成的 PDF 交给 PDF 转 Word 或 PDF 转 Markdown 识别。',
+  'seo.faq.merge.q3': '怎样去掉图片周围的白边？',
+  'seo.faq.merge.a3':
+    '选择适应图片大小，并将页边距设为无。A4 或 Letter 会等比缩放并居中，图片和纸张比例不同时会有留白。',
+  'seo.faq.convert.q1': '图片转 JPG、PNG 还是 WebP？',
+  'seo.faq.convert.a1':
+    '照片要方便分享可选 JPG，截图、图标和细线图可选 PNG。需要透明背景又希望文件较小时，可选 WebP，并确认接收方能打开。',
+  'seo.faq.convert.q2': 'SVG 转成 PNG 后还能无损放大吗？',
+  'seo.faq.convert.a2':
+    '转换后的 PNG、JPG 或 WebP 由固定数量的像素组成。需要更大的图时，请保留 SVG 源文件并按所需尺寸重新导出。',
+  'seo.faq.resize.q1': '怎样把图片改成指定宽高又不变形？',
+  'seo.faq.resize.a1':
+    '选择精确尺寸并输入宽高。居中裁剪会填满画布并切掉超出的部分，完整放入会保留全图，在两侧或上下留边。',
+  'seo.faq.resize.q2': '改成 300 DPI 会增加像素吗？',
+  'seo.faq.resize.a2':
+    '不会。DPI 只标记打印尺寸，适用于 JPG 和 PNG，WebP 不写入这个标记。要改变像素数量，请调整宽度、高度或百分比。',
+  'seo.faq.q6': '一份 PDF 能转换多少页？',
   'seo.faq.a6':
-    '能。Word 和 Markdown 由浏览器排版后写成文字可选中的矢量 PDF，图片按你排好的顺序合成一个 PDF，全部在本机完成。PDF 不嵌入字体，中日韩文字由阅读器用自带字体显示，因此文件很小；文本框、艺术字这类复杂排版可能有出入。',
+    '每份 PDF 最多处理前 {limit} 页。页数更多时，请先将文档分段，转换后核对报告中的页数。',
 
   'advanced.toggle': '更多选项',
   'advanced.reset': '恢复默认',
@@ -348,31 +418,33 @@ export const zhCN = {
     '第 {page} 页是尺寸异常的扫描页（超大幅面扫描或手机截图），已按 A4 比例缩放，让文字保持正常大小',
   'warning.no-text-found': '第 {page} 页没有提取到任何文字',
 
+  'meta.imageAlt': 'Local PDF 的九款浏览器端 PDF 和图片工具',
   'meta.description':
-    'Local PDF：在浏览器里把 PDF 转成 Word、Markdown 和图片，也把 Word、Markdown 和图片转成 PDF。不上传、免费、开源，扫描件自动 OCR，支持中英日多语言。',
-  'meta.suffix': '全部在浏览器里完成：不上传、无需注册、免费开源。',
+    '在浏览器里免费将 PDF 转成可编辑的 Word（.docx），重建段落、表格和图片，扫描页自动 OCR。无需注册，文件不上传。',
+  'meta.suffix': '免费使用，文件不上传。',
   'seo.how.title': '三步完成',
   'seo.how.1': '把 PDF 拖进页面，或按 Ctrl+V 粘贴，或先试试示例文件。',
-  'seo.how.2': '文字提取、版面分析、扫描页 OCR 全部在你的浏览器里完成，文件不会发到任何地方。',
-  'seo.how.3': '下载 Word 或 Markdown；打开转换报告，看看哪些页面值得再核对一眼。',
+  'seo.how.2': '浏览器会提取文字、重建段落和表格，并按需识别扫描页。',
+  'seo.how.3': '下载 .docx，用 Word 打开。按转换报告中的提示核对版面。',
   'seo.why.title': '为什么要在本地转换',
   'seo.why.body':
-    '大多数在线转换工具会把你的文件上传到服务器。Local PDF 没有服务器：它是一个静态页面，转换引擎在浏览器里运行，你可以在网络面板里亲自确认。合同、对账单、论文，都不会离开你的电脑。',
+    '文档在当前浏览器里解析和生成，文件内容不上传。处理合同、报表或笔记时，可以在浏览器的网络面板里查看请求。',
   'seo.faq.title': '常见问题',
   'seo.faq.q1': '真的免费吗？',
-  'seo.faq.a1': '是。MIT 协议开源，不用注册账号，文件数量和大小都没有限制，只受你电脑内存约束。',
+  'seo.faq.a1':
+    '免费，采用 MIT 开源许可，无需注册，不加水印。可处理的文件大小取决于设备内存和浏览器。',
   'seo.faq.q2': '会上传我的文件吗？',
   'seo.faq.a2':
-    '不会。这里没有可以上传的服务器，页面加载后断网也能用。只有第一次识别扫描件时会下载 OCR 组件。',
+    '不会。转换在本机完成。首次使用某些功能时，浏览器需要联网下载对应组件或字体资源，文件内容不会随请求发出。',
   'seo.faq.q3': '扫描件能转吗？',
   'seo.faq.a3':
-    '能。没有文字层的页面会用 PaddleOCR 在浏览器里识别，支持简体中文、繁体中文、英文、日文等 50 多种语言。',
+    '可以。默认对没有文字层的页面使用 PaddleOCR。首次使用需下载识别组件，识别在本机运行。模糊或倾斜的扫描件建议逐页校对。',
   'seo.faq.q4': 'Word 的还原度如何？',
   'seo.faq.a4':
-    '有文字层的 PDF 文字是精确的；段落、标题、列表、有线表格、图片、页眉页脚都会重建。字体不嵌入，所以换行位置可能变化；转换报告会标出把握不高的页面。',
+    '会尝试重建段落、标题、列表、有线表格、插图和页眉页脚。字体差异可能改变换行和分页，复杂分栏建议对照原件检查。',
   'seo.faq.q5': '哪些浏览器可以用？',
   'seo.faq.a5':
-    '电脑上近期版本的 Chrome、Edge、Firefox 和 Safari 16.4 以上。手机能转小文件，大的扫描件容易因内存不足失败。',
+    '建议使用近期版本的 Chrome、Edge、Firefox 或 Safari 16.4 及以上版本。手机适合小文件，大文件建议用内存充足的电脑。',
 
   'footer.license': 'MIT 许可',
 
@@ -386,7 +458,7 @@ export const zhCN = {
 
   'features.label': '为什么用 Local PDF',
   'features.local.title': '文件不出本机',
-  'features.local.body': '没有服务器，解析、识别、生成全在浏览器里完成，断网也能用。',
+  'features.local.body': '浏览器在本机读取和转换文件，文件内容不上传。',
   'features.editable.title': '真正可编辑的 Word',
   'features.editable.body': '段落、标题、列表、表格、图片、页眉页脚都重建，不是整页截图。',
   'features.ocr.title': '扫描件自动识别',
@@ -437,11 +509,14 @@ export const zhCN = {
   'nav.convert': '转格式',
   'nav.resize': '改尺寸',
   'tool.compress-images.title': '图片压缩',
-  'tool.compress-images.lede': '批量压缩 JPG、PNG、WebP：保留透明，不会越压越大，还能限定大小。',
+  'tool.compress-images.lede':
+    '批量压缩 JPG、PNG 和 WebP 图片，可调画质、保留透明背景，或为每张图设置目标大小。',
   'tool.convert-images.title': '图片格式转换',
-  'tool.convert-images.lede': '批量把 PNG、WebP、GIF、BMP、AVIF、SVG 等转成 JPG、PNG 或 WebP。',
+  'tool.convert-images.lede':
+    '将 PNG、WebP、静态 GIF、BMP、AVIF、SVG 等批量转成 JPG、PNG 或 WebP，可为 JPG 指定底色。',
   'tool.resize-images.title': '调整图片尺寸',
-  'tool.resize-images.lede': '按长边、宽、高或百分比等比缩小，也能裁成精确尺寸，批量处理不变形。',
+  'tool.resize-images.lede':
+    '按宽度、高度、长边或百分比批量等比缩小图片。指定像素尺寸时可居中裁剪或留边。',
   'drop.title.imageTools': '把图片或文件夹拖到这里，或点击选择',
   'drop.hint.imageTools':
     '支持 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可一次选很多张\u00a0· 图片不会离开这台电脑',
@@ -529,20 +604,17 @@ export const zhCN = {
   'img.summary.done': '{count} 张：{before} → {after}',
   'img.saved': '节省 {percent}%',
   'img.grew': '增大 {percent}%',
-  'features.shrink.title': '压得小，也不变糟',
-  'features.shrink.body':
-    'JPG、WebP 调画质，PNG 减色并保留透明；压不小就保留原图，还能压到指定大小。',
+  'features.shrink.title': '按画质或目标大小压缩',
+  'features.shrink.body': 'JPG 和 WebP 可调画质，PNG 可减色保留透明。还可设置每张图的目标大小。',
   'features.batch.title': '批量处理，一键打包',
   'features.batch.body': '一次拖进几百张或整个文件夹，自动批量处理，结果按原目录打成一个 zip。',
   'seo.how.image.1': '把图片或整个文件夹拖进页面，也可以按 Ctrl+V 粘贴截图。',
-  'seo.how.image.2':
-    '图片拖进来就会按当前设置自动处理，改了设置也会自动重做；解码、缩放、压缩全部在你的浏览器里完成。',
+  'seo.how.image.2': '选择画质或设置每张图的目标大小，查看压缩后的尺寸和体积。',
   'seo.how.image.3': '点缩略图对比原图和结果，满意后单张下载，或一键打包成 zip。',
   'seo.why.image':
-    '多数在线压图工具要把图片上传到服务器。Local PDF 的图片工具在浏览器里运行：证件照、截图、相册照片都不会离开你的电脑，你可以在网络面板里亲自确认。',
+    '图片在当前浏览器里解码、处理和保存，照片和截图无需上传。可在浏览器的网络面板里查看请求。',
   'seo.faq.image.q1': '图片会上传到服务器吗？',
-  'seo.faq.image.a1':
-    '不会。压缩、转换、缩放都在浏览器里完成，没有任何上传接口，页面加载后断网也能用。',
+  'seo.faq.image.a1': '不会。选中的图片在浏览器里处理，图片内容不会发送到服务器。',
   'seo.faq.image.q2': 'PNG 的透明背景会保留吗？',
   'seo.faq.image.a2':
     '会。输出 PNG 或 WebP 时透明保留；JPG 不支持透明，透明部分默认填白，在「图片格式转换」里可自选底色。',
@@ -551,13 +623,13 @@ export const zhCN = {
     '重新压缩后如果不比原图小（常见于已经优化过的图片），就直接给你原文件，保证不会越压越大。想进一步减小，可以缩小尺寸、降低画质，或改存 WebP / JPG。',
   'seo.faq.image.q4': '能压到指定大小吗，比如 200 KB 以内？',
   'seo.faq.image.a4':
-    '能。在「图片压缩」的画质里选「指定大小」并填入数值，会自动选出满足要求的最高画质，不够时再等比缩小尺寸。',
+    '在画质里选择指定大小并输入 200 KB。工具会调整压缩参数，必要时等比缩小尺寸。目标过小时仍可能超出，请看结果中的大小提示。',
   'seo.faq.image.q5': '照片的方向和位置信息会怎样？',
   'seo.faq.image.a5':
     '照片会先按拍摄方向摆正。重新编码后的图片不含 EXIF，拍摄地点、相机型号等信息都会去掉；只有“保留原图”的那几张原样不动。',
   'seo.faq.image.q6': '支持 HEIC 和动图吗？',
   'seo.faq.image.a6':
-    'HEIC 只有 Safari 能读；iPhone 在网页里选照片时通常会自动转成 JPG。动图（GIF、APNG、动画 WebP）会跳过，以免压完只剩第一帧。',
+    'HEIC 取决于浏览器能否解码，iPhone 选图时通常会转成 JPG。检测到多帧 GIF、APNG 或动画 WebP 会跳过，避免只保留第一帧。',
   'img.note.unchanged': '已符合设置，原样保留',
   'img.note.withinTarget': '本来就不超过 {size}，原样保留',
   'img.note.notSmaller': '重新压缩不会更小，原样保留',
@@ -602,13 +674,13 @@ export const zhCN = {
     '按需选择 PNG 或 JPEG、清晰度（96 / 150 / 300 DPI）和页码范围；每页都在你的浏览器里本地渲染。',
   'seo.how.pdfImages.3': '单页直接下载图片，多页一键下载打包好的 zip 图片包。',
   'seo.why.pdfImages':
-    '大多数在线 PDF 转图片工具都要先把文档上传到服务器再渲染。Local PDF 没有服务器：每一页都在你的浏览器里直接渲染成 PNG 或 JPEG，你可以在网络面板里亲自确认。发票、合同和演示文稿都不会离开你的电脑。',
+    'PDF 的每一页都在浏览器中直接渲染成 PNG 或 JPG。导出发票、合同或演示文稿时，文件不会上传。',
   'seo.faq.pdfImages.q1': '真的免费吗？',
   'seo.faq.pdfImages.a1':
-    '是。MIT 协议开源，不用注册账号，不加水印，文件数量和大小都没有限制，只受你电脑内存约束。',
+    '免费、无需注册、不加水印。每份 PDF 可从前 {limit} 页中选择要导出的页面，大文件建议分批导出。',
   'seo.faq.pdfImages.q2': '会上传我的 PDF 吗？',
   'seo.faq.pdfImages.a2':
-    '不会。这里没有可以上传的服务器，PDF 逐页渲染成图片全部在你的浏览器里完成，页面加载后断网也能用。',
+    '不会。浏览器在本机逐页绘制图片，可能需要下载字体或解码组件，PDF 内容不会上传。',
   'seo.faq.pdfImages.q3': 'PNG 和 JPEG 应该怎么选？',
   'seo.faq.pdfImages.a3':
     'PNG 无损压缩，文字、表格和细线条最清晰，没有压缩噪点，但文件偏大；JPEG 体积小得多，适合扫描件、照片和演示文稿，文字边缘会略柔和。',

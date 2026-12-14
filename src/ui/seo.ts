@@ -37,7 +37,11 @@ export function pageMeta(tool: Tool, locale: Locale, t: I18n['t']) {
   const heading = t(`tool.${tool.id}.title` as MessageKey);
   const lede = t(`tool.${tool.id}.lede` as MessageKey);
   const title =
-    tool.slug === '' ? t('app.docTitle') : formatToolDocTitle(locale, t('tool.docTitle'), heading);
+    tool.id === 'pdf-to-word'
+      ? t('app.docTitle')
+      : tool.id === 'pdf-to-markdown' || tool.id === 'pdf-to-images'
+        ? t(`tool.${tool.id}.docTitle`)
+        : formatToolDocTitle(locale, t('tool.docTitle'), heading);
   const description =
     tool.slug === '' ? t('meta.description') : joinDescription(locale, lede, t('meta.suffix'));
   return { title, description, heading, lede, url: pageUrl(tool, locale) };

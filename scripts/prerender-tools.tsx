@@ -51,10 +51,7 @@ export function renderToolPage(
       <meta property="og:image" content={SITE.origin + '/og.png'} />
       <meta property="og:image:width" content="1280" />
       <meta property="og:image:height" content="640" />
-      <meta
-        property="og:image:alt"
-        content="Local PDF: 9 PDF &amp; image tools, entirely in your browser"
-      />
+      <meta property="og:image:alt" content={messages['meta.imageAlt']} />
       <meta property="og:locale" content={OG_LOCALE[locale]} />
       {LANGUAGES.filter((lang) => lang !== locale).map((lang) => (
         <meta key={lang} property="og:locale:alternate" content={OG_LOCALE[lang]} />

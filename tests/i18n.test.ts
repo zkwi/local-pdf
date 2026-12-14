@@ -47,6 +47,12 @@ describe('i18n 文案表', () => {
         'compose',
         'shrink',
         'batch',
+        'markdown',
+        'word',
+        'write',
+        'pages',
+        'formats',
+        'sizing',
       ].flatMap((v) => [`features.${v}.title`, `features.${v}.body`]),
       ...[1, 2, 3].flatMap((i) => [
         `seo.how.${i}`,

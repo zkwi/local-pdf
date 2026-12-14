@@ -6,9 +6,9 @@ export const en: Messages = {
   'app.noScript': 'Enable JavaScript to convert files in this browser.',
   'app.tagline': 'Your PDF stays local. Everything runs inside your browser, nothing is uploaded.',
   'app.badgeLocal': 'Runs locally',
-  'app.badgeLocalTitle': 'There is no upload endpoint at all; works offline too',
+  'app.badgeLocalTitle': 'Files are processed in your browser without uploading them',
   'app.language': 'Language',
-  'app.docTitle': 'PDF to Word / Markdown in your browser · Local PDF',
+  'app.docTitle': 'PDF to Word (DOCX) with OCR for Scans · Local PDF',
 
   'drop.title': 'Drop PDF files here, or click to choose',
   'drop.hint': 'Multiple files supported\u00a0· files never leave this computer',
@@ -83,22 +83,24 @@ export const en: Messages = {
   'tool.docTitle': '{tool} in your browser · Local PDF',
   'tool.pdf-to-word.title': 'PDF to Word',
   'tool.pdf-to-word.lede':
-    'Turn a PDF into an editable .docx: paragraphs, tables, images, headers and footers are rebuilt, scans are recognised automatically.',
+    'Turn a PDF into an editable Word document with paragraphs, tables and images. Scanned pages use OCR automatically.',
+  'tool.pdf-to-markdown.docTitle': 'PDF to Markdown (.md) with Images and Tables · Local PDF',
   'tool.pdf-to-markdown.title': 'PDF to Markdown',
   'tool.pdf-to-markdown.lede':
-    'The same layout analysis, written as .md; images are zipped in along with a manifest.',
+    'Extract headings, lists and tables from a PDF into a .md file. Scans use OCR. Images come in a ZIP with the Markdown.',
+  'tool.pdf-to-images.docTitle': 'PDF to PNG or JPG by Page Range and DPI · Local PDF',
   'tool.pdf-to-images.title': 'PDF to Images',
   'tool.pdf-to-images.lede':
-    'Every page rendered as a PNG or JPEG at the resolution you choose; multiple pages come as a zip.',
+    'Save selected PDF pages as PNG or JPG images at 96, 150 or 300 DPI. Download multiple pages in one ZIP.',
   'tool.word-to-pdf.title': 'Word to PDF',
   'tool.word-to-pdf.lede':
-    'The .docx is laid out in your browser and written as a PDF with selectable, searchable text. Nothing is uploaded.',
+    'Convert Word (.docx) to a searchable PDF using the document’s page size, margins, headers and footers.',
   'tool.markdown-to-pdf.title': 'Markdown to PDF',
   'tool.markdown-to-pdf.lede':
-    'Drop a .md file (together with the images it references), or just paste Markdown text.',
+    'Paste Markdown or drop a .md file with its images to create a searchable PDF with tables, code blocks and task lists.',
   'tool.images-to-pdf.title': 'Images to PDF',
   'tool.images-to-pdf.lede':
-    'Combine images into one PDF in the order you choose: drag thumbnails to reorder, rotate, pick a paper size.',
+    'Combine JPG, PNG or WebP images into a single PDF, one per page. Reorder, rotate and choose the paper size.',
   'tool.word-to-pdf.hint':
     'Fonts are not embedded, so the file stays small; page size, margins, headers and footers follow the document. Text boxes and WordArt may come out differently.',
   'tool.markdown-to-pdf.hint':
@@ -203,12 +205,27 @@ export const en: Messages = {
   'docpdf.word.hint': 'Paper size, margins, headers and footers follow the document.',
   'advanced.also.markdown': 'Also create Markdown',
   'advanced.also.docx': 'Also create Word',
+  'seo.how.md.2':
+    'Choose whether to extract images and detect tables in the additional options. Use OCR for scans.',
+  'seo.how.md.3':
+    'Download the .md or unzip the .markdown.zip. Keep the assets folder next to the file when you open it in a Markdown editor.',
+  'seo.how.write.1': 'Paste Markdown text or drop the .md file together with its local images.',
+  'seo.how.write.2':
+    'Choose the paper size, margins and font size. Reconvert existing results after changing the settings.',
+  'seo.how.write.3': 'Download the PDF and review the images, tables and long lines of code.',
+  'seo.how.merge.1': 'Add photos, screenshots or scans. Each image becomes one page of the PDF.',
+  'seo.how.merge.2':
+    'Drag thumbnails into order, rotate any sideways images and choose image size, A4 or Letter.',
+  'seo.how.merge.3': 'Check margins and quality, then create and download the combined PDF.',
+  'seo.how.convert.2':
+    'Choose JPG, PNG or WebP. Pick a background colour when converting transparent images to JPG.',
+  'seo.how.resize.2':
+    'Set a side length or percentage. For a fixed canvas, enter the pixel dimensions and choose crop or fit.',
   'seo.how.topdf.1':
-    'Drop a Word document, a Markdown file or some images onto the page, or paste them with Ctrl+V.',
+    'Choose one or more Word documents in .docx format, or drag them onto the page.',
   'seo.how.topdf.2':
-    'Layout, pagination and PDF writing all happen inside your browser; the file is never sent anywhere.',
-  'seo.how.topdf.3':
-    'Download the PDF: the text is selectable and searchable, and with no embedded fonts the file stays small.',
+    'The browser lays out the document using its paper size, margins, headers and footers.',
+  'seo.how.topdf.3': 'Download the PDF and check line breaks, page breaks and complex tables.',
   'topdf.error.invalid': 'The file is not a valid Word document (.docx), or it is damaged',
   'topdf.editor.toggle': 'Paste or type Markdown instead',
   'topdf.editor.resume': 'Continue editing your Markdown',
@@ -219,13 +236,71 @@ export const en: Messages = {
   'topdf.editor.clear': 'Clear',
   'features.vector.title': 'Vector PDF with real text',
   'features.vector.body':
-    'Not a page screenshot: the text can be selected, searched and copied, and with no embedded fonts the file stays small.',
-  'features.compose.title': 'Arrange, then convert',
+    'Select, search and copy document text. The PDF reader supplies the fonts.',
+  'features.markdown.title': 'Markdown with images',
+  'features.markdown.body':
+    'Export headings, lists and tables. Extracted pictures go into assets/ for local preview.',
+  'features.word.title': 'Document layout',
+  'features.word.body': 'Use the .docx page size and margins with tables, headers and footers.',
+  'features.write.title': 'Code, tables and images',
+  'features.write.body':
+    'Include code blocks, task lists and local images. Choose the paper and font size.',
+  'features.pages.title': 'One image per page',
+  'features.pages.body':
+    'Fit each page to its image or centre it on A4 or Letter without stretching.',
+  'features.formats.title': 'JPG, PNG and WebP',
+  'features.formats.body': 'Keep transparency with PNG and WebP or choose a background for JPG.',
+  'features.sizing.title': 'Scale, crop or fit',
+  'features.sizing.body':
+    'Scale a batch proportionally or enter exact dimensions and crop or pad each image.',
+  'features.compose.title': 'Reorder and rotate',
   'features.compose.body':
-    'Drag images into order, rotate, pick a paper size; Word keeps headers, footers, numbering and tables, Markdown gets tables, code blocks and task lists.',
-  'seo.faq.q6': 'Can it turn Word, Markdown and images into PDF?',
+    'Drag thumbnails into page order, rotate individual photos and set margins.',
+  'seo.faq.md.q1': 'Why do I sometimes get a ZIP instead of a .md file?',
+  'seo.faq.md.a1':
+    'Without extracted images you get a .md file. A .markdown.zip includes the Markdown, an assets/ folder for images and a manifest.json with source pages and positions. Keep them together after unzipping.',
+  'seo.faq.md.q2': 'How are tables represented in Markdown?',
+  'seo.faq.md.a2':
+    'Regular tables use GitHub Flavoured Markdown. Tables with merged cells use HTML, so preview them in an editor that supports HTML.',
+  'seo.faq.docx.q1': 'Can I use an older .doc file?',
+  'seo.faq.docx.a1':
+    'This tool reads .docx files. Open the .doc in Word or a compatible editor and save it as .docx first. Changing the extension alone will not convert it.',
+  'seo.faq.docx.q2': 'Will page breaks match Word exactly?',
+  'seo.faq.docx.a2':
+    'The browser lays out the pages again. Fonts, text boxes, WordArt and complex tables can change line and page breaks. Compare the PDF with the original before printing.',
+  'seo.faq.text.q1': 'Can I search and copy text in the PDF?',
+  'seo.faq.text.a1':
+    'Document text can be selected and searched. Words inside pictures remain part of the image. Fonts are not embedded, so their appearance can vary between PDF readers.',
+  'seo.faq.write.q1': 'How do I include missing Markdown images?',
+  'seo.faq.write.a1':
+    'Drop the folder containing the .md and its images. If the link says images/a.png, keep that path. You can also add missing pictures and reconvert. Remote images are not fetched.',
+  'seo.faq.write.q2': 'Can I paste Markdown without saving a file?',
+  'seo.faq.write.a2':
+    'Yes. Paste text into the editor, review your headings, lists, tables, code blocks and task lists, then choose the paper and font size and create the PDF.',
+  'seo.faq.merge.q1': 'How do I control the page order?',
+  'seo.faq.merge.a1':
+    'Thumbnails set the page order. Sort by file name, reverse the list or drag individual images. Rotate a picture in 90° steps to correct its orientation.',
+  'seo.faq.merge.q2': 'Will the text in scanned pictures be searchable?',
+  'seo.faq.merge.a2':
+    'Each page holds an image. This step does not run OCR. To extract the text, open the saved PDF in PDF to Word or PDF to Markdown and use OCR.',
+  'seo.faq.merge.q3': 'How do I avoid white margins?',
+  'seo.faq.merge.a3':
+    'Choose Fit image and set margins to none. A4 and Letter centre the image without stretching it, so different proportions can leave blank space.',
+  'seo.faq.convert.q1': 'Should I convert to JPG, PNG or WebP?',
+  'seo.faq.convert.a1':
+    'JPG works well for sharing photos. PNG suits screenshots, icons and fine lines. Try WebP for a smaller transparent image if the receiving app supports it.',
+  'seo.faq.convert.q2': 'Can I scale a converted SVG without losing sharpness?',
+  'seo.faq.convert.a2':
+    'PNG, JPG and WebP have a fixed number of pixels. Keep the original SVG so you can render it again at a larger size when needed.',
+  'seo.faq.resize.q1': 'How can I resize to exact dimensions without stretching?',
+  'seo.faq.resize.a1':
+    'Enter the width and height under Exact size. Crop to fill trims the edges around the centre. Fit inside keeps the whole image and adds margins where needed.',
+  'seo.faq.resize.q2': 'Does setting 300 DPI add pixels?',
+  'seo.faq.resize.a2':
+    'No. DPI tags the print size of JPG and PNG files. WebP does not get this tag. Change the width, height or percentage to change the number of pixels.',
+  'seo.faq.q6': 'How many PDF pages can I convert?',
   'seo.faq.a6':
-    "Yes. Word and Markdown documents are laid out by your browser and written as vector PDFs with selectable text, and images are combined into one PDF in the order you arrange them, all on your computer. Fonts are not embedded (Chinese, Japanese and Korean text is shown with the reader's own fonts), so the files stay small; text boxes and WordArt may come out differently.",
+    'Up to the first {limit} pages of each PDF are processed. Split longer documents into parts first, then check the page count in the conversion report.',
 
   'advanced.toggle': 'More options',
   'advanced.reset': 'Reset to defaults',
@@ -375,35 +450,35 @@ export const en: Messages = {
     'Page {page} is a scan of unusual size (an oversized scan or a phone screenshot); scaled to A4 proportions so the text is a normal size',
   'warning.no-text-found': 'No text was found on page {page}',
 
+  'meta.imageAlt': 'Local PDF with nine browser tools for PDFs and images',
   'meta.description':
-    'Local PDF converts PDF to Word, Markdown and images, and Word, Markdown and images to PDF, entirely in your browser. Nothing is uploaded, free and open source, with automatic OCR for scanned pages in Chinese, English, Japanese and more.',
-  'meta.suffix':
-    'Everything runs in your browser: nothing is uploaded, no sign-up, free and open source.',
+    'Convert PDFs to editable Word documents (.docx) for free. Recover paragraphs, tables and images, with automatic OCR for scanned pages. No file uploads.',
+  'meta.suffix': 'Free to use, with no file uploads.',
   'seo.how.title': 'How it works',
   'seo.how.1': 'Drop a PDF onto the page, paste it with Ctrl+V, or try the sample file first.',
   'seo.how.2':
-    'Text extraction, layout analysis and OCR for scanned pages all run inside your browser; the file is never sent anywhere.',
+    'The browser extracts text, rebuilds paragraphs and tables, and uses OCR on scanned pages when needed.',
   'seo.how.3':
-    'Download Word or Markdown, and open the conversion report to see which pages deserve a second look.',
+    'Download the .docx and open it in Word. Check the pages flagged in the conversion report.',
   'seo.why.title': 'Why convert locally',
   'seo.why.body':
-    'Most online converters upload your file to a server. Local PDF has no server: it is a static page, the conversion engine runs in your browser, and you can verify that in the network panel. Contracts, statements and papers never leave your computer.',
+    'Your browser reads the document and creates the output on your device. You can check the network panel while converting a contract, report or notebook to see which resources are downloaded.',
   'seo.faq.title': 'Frequently asked questions',
   'seo.faq.q1': 'Is it really free?',
   'seo.faq.a1':
-    'Yes. It is open source under the MIT licence, needs no account, and has no limit on the number or size of files beyond the memory of your computer.',
+    'Yes. Local PDF is open source under the MIT licence. No sign-up is required and no watermark is added. The file size you can handle depends on your browser and device memory.',
   'seo.faq.q2': 'Does it upload my file?',
   'seo.faq.a2':
-    'No. There is no server to upload to, and the page keeps working offline once loaded. Only the OCR components are downloaded the first time a scanned page needs them.',
+    'No. Files are processed locally. Your browser may download code or fonts the first time you use a feature. Those requests do not include your document.',
   'seo.faq.q3': 'Can it convert scanned PDFs?',
   'seo.faq.a3':
-    'Yes. Pages without a text layer are recognised with PaddleOCR inside your browser, covering Simplified and Traditional Chinese, English, Japanese and more than 50 other languages.',
+    'Yes. Pages without a text layer use PaddleOCR by default. The browser downloads the OCR components on first use and runs them locally. Proofread blurry or skewed scans.',
   'seo.faq.q4': 'How faithful is the Word output?',
   'seo.faq.a4':
-    'Text from PDFs with a text layer is exact; paragraphs, headings, lists, ruled tables, images and headers/footers are rebuilt. Fonts are not embedded, so line breaks can shift; the report flags pages with low confidence.',
+    'The converter reconstructs paragraphs, headings, lists, ruled tables, pictures, headers and footers. Font differences can shift line and page breaks. Check complex columns against the original.',
   'seo.faq.q5': 'Which browsers are supported?',
   'seo.faq.a5':
-    'Recent Chrome, Edge, Firefox and Safari 16.4 or later on a computer. Phones handle small files, but large scans can run out of memory.',
+    'Use a recent Chrome, Edge or Firefox, or Safari 16.4 or later. Try small files on a phone and use a computer with more memory for larger documents.',
 
   'footer.license': 'MIT licence',
 
@@ -419,7 +494,7 @@ export const en: Messages = {
   'features.label': 'Why Local PDF',
   'features.local.title': 'Files never leave your computer',
   'features.local.body':
-    'There is no server: parsing, recognition and file generation all run in your browser, even offline.',
+    'Your browser reads and converts files on this device without uploading them.',
   'features.editable.title': 'Real, editable Word',
   'features.editable.body':
     'Paragraphs, headings, lists, tables, images and headers/footers are rebuilt, not pasted in as page screenshots.',
@@ -477,13 +552,13 @@ export const en: Messages = {
   'nav.resize': 'Resize',
   'tool.compress-images.title': 'Compress images',
   'tool.compress-images.lede':
-    'Shrink JPG, PNG and WebP in bulk, keeping transparency and never growing a file.',
+    'Compress JPG, PNG and WebP images in batches. Adjust quality or set a target size in KB per image.',
   'tool.convert-images.title': 'Convert images',
   'tool.convert-images.lede':
-    'Turn PNG, WebP, GIF, BMP, AVIF and SVG into JPG, PNG or WebP in bulk.',
+    'Batch convert PNG, WebP, still GIF, BMP, AVIF or SVG to JPG, PNG or WebP. Choose a background colour for JPG.',
   'tool.resize-images.title': 'Resize images',
   'tool.resize-images.lede':
-    'Scale images down by side or percentage without distortion, or crop to an exact size.',
+    'Resize images in bulk by width, height, long side or percentage. Crop or pad to exact pixel dimensions.',
   'drop.title.imageTools': 'Drop images or a folder here, or click to choose',
   'drop.hint.imageTools':
     'JPG, PNG, WebP, GIF, BMP, AVIF, SVG\u00a0· choose as many as you like\u00a0· images never leave this computer',
@@ -589,23 +664,23 @@ export const en: Messages = {
   'img.summary.done': '{count} done: {before} → {after}',
   'img.saved': '{percent}% smaller',
   'img.grew': '{percent}% larger',
-  'features.shrink.title': 'Smaller, never worse',
+  'features.shrink.title': 'Quality or size target',
   'features.shrink.body':
-    'JPG and WebP get tuned quality, PNG gets fewer colours with transparency intact; if nothing is gained the original is kept, and you can target a file size.',
+    'Adjust JPG and WebP quality, reduce PNG colours while keeping transparency or set a target size.',
   'features.batch.title': 'Whole batches at once',
   'features.batch.body':
     'Drop hundreds of images or a whole folder to process them in one batch and download a single zip that mirrors your folders.',
   'seo.how.image.1':
     'Drop images or a whole folder onto the page, or paste a screenshot with Ctrl+V.',
   'seo.how.image.2':
-    'Images start processing automatically as soon as you drop them, and changing a setting reprocesses them; decoding, resizing and compression all run in your browser.',
+    'Choose a quality level or a target size per image. Check the resulting dimensions and file sizes.',
   'seo.how.image.3':
     'Click a thumbnail to compare with the original, then download images one by one or all together as a zip.',
   'seo.why.image':
-    'Most online image compressors upload your pictures to a server. The Local PDF image tools run in your browser: ID photos, screenshots and camera rolls never leave your computer, and you can verify that in the network panel.',
+    'Your browser reads, processes and saves the pictures on your device. Photos and screenshots stay local. You can check the requests in the browser’s network panel.',
   'seo.faq.image.q1': 'Are my images uploaded?',
   'seo.faq.image.a1':
-    'No. Compression, conversion and resizing all happen in your browser. There is no upload endpoint, and the page keeps working offline once loaded.',
+    'No. Your browser processes the selected pictures locally. The image files stay on your device.',
   'seo.faq.image.q2': 'Does PNG transparency survive?',
   'seo.faq.image.a2':
     'Yes. PNG and WebP output keep transparency. JPG has no transparency, so transparent areas are filled with white by default (or a colour of your choice in Convert images).',
@@ -614,13 +689,13 @@ export const en: Messages = {
     'If re-compressing does not make an image smaller, which is common for already optimised files, you get the original file back, so nothing ever grows. To go smaller, reduce the dimensions or quality, or save as WebP or JPG.',
   'seo.faq.image.q4': 'Can I compress to a specific size, such as under 200 KB?',
   'seo.faq.image.a4':
-    'Yes. In Compress images, pick “Size limit” and enter a number: the highest quality that fits is picked automatically, and the image is scaled down proportionally if that is not enough.',
+    'Select Size limit and enter 200 KB. The tool adjusts compression and can reduce the pixel dimensions proportionally. Very small targets may still be exceeded, so check the result.',
   'seo.faq.image.q5': 'What happens to photo orientation and location data?',
   'seo.faq.image.a5':
     'Photos are first turned upright according to how they were taken. Re-encoded images carry no EXIF, so location, camera model and similar details are removed; only images marked “Kept original” stay untouched.',
   'seo.faq.image.q6': 'Are HEIC and animated images supported?',
   'seo.faq.image.a6':
-    'Only Safari can read HEIC; iPhones usually convert photos to JPG when you pick them on a web page. Animated GIF, APNG and WebP files are skipped so they do not end up as a single frame.',
+    'HEIC support depends on the browser. iPhone may convert photos to JPG when selected. Detected animated GIF, APNG and WebP files are skipped to avoid saving only the first frame.',
   'img.note.unchanged': 'Already matches the settings, kept as is',
   'img.note.withinTarget': 'Already under {size}, kept as is',
   'img.note.notSmaller': 'Re-compressing would not make it smaller, kept as is',
@@ -671,13 +746,13 @@ export const en: Messages = {
   'seo.how.pdfImages.3':
     'Download the image directly for a single page, or grab all exported pages together in one zip file.',
   'seo.why.pdfImages':
-    'Most online PDF-to-image tools upload your document to a server before rendering it. Local PDF has no server: every page is rendered to PNG or JPEG inside your browser, and you can verify that in the network panel. Invoices, contracts and slides never leave your computer.',
+    'Each page is rendered to PNG or JPG in your browser. You can export an invoice, a contract or a slide deck without uploading the PDF.',
   'seo.faq.pdfImages.q1': 'Is it really free?',
   'seo.faq.pdfImages.a1':
-    'Yes. It is open source under the MIT licence, needs no account, adds no watermark, and has no limit on the number or size of files beyond the memory of your computer.',
+    'Yes, with no account or watermark. You can select from the first {limit} pages of each PDF. Export large files in batches to save memory.',
   'seo.faq.pdfImages.q2': 'Does it upload my PDF?',
   'seo.faq.pdfImages.a2':
-    'No. There is no server to upload to: every page is rendered into images inside your browser, and the page keeps working offline once loaded.',
+    'No. Your browser renders pages locally. It may download fonts or decoders, but the PDF stays on your device.',
   'seo.faq.pdfImages.q3': 'Should I choose PNG or JPEG?',
   'seo.faq.pdfImages.a3':
     'PNG is lossless, so text, tables and sharp lines stay crisp with no compression artefacts, though files are larger. JPEG is much smaller and works well for scans, photos and slides where a slight softening of text edges is fine.',

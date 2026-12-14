@@ -1,37 +1,26 @@
 import { memo } from 'react';
-import type { CSSProperties, ReactElement } from 'react';
+import type { CSSProperties } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
-import type { Tool, ToolGroup } from './tools.ts';
+import type { Tool, ToolId } from './tools.ts';
 
-type Variant = ToolGroup | 'pdf-to-images';
-type Item =
-  | 'local'
-  | 'editable'
-  | 'ocr'
-  | 'free'
-  | 'pdfImages'
-  | 'pdfRange'
-  | 'vector'
-  | 'compose'
-  | 'shrink'
-  | 'batch';
-
-/** 每组四张卖点卡：本地和免费共用，中间两张按工具换；PDF 转图片单独区分，不提 Word/OCR */
-const ITEMS: Record<Variant, readonly Item[]> = {
-  'from-pdf': ['local', 'editable', 'ocr', 'free'],
-  'pdf-to-images': ['local', 'pdfImages', 'pdfRange', 'free'],
-  'to-pdf': ['local', 'vector', 'compose', 'free'],
-  image: ['local', 'shrink', 'batch', 'free'],
+/** 首尾共用本地处理、免费开源两张卡，中间两张说明当前工具。 */
+type Item = keyof typeof ICONS;
+const ITEMS: Record<ToolId, readonly [Item, Item]> = {
+  'pdf-to-word': ['editable', 'ocr'],
+  'pdf-to-markdown': ['markdown', 'ocr'],
+  'pdf-to-images': ['pdfImages', 'pdfRange'],
+  'word-to-pdf': ['vector', 'word'],
+  'markdown-to-pdf': ['vector', 'write'],
+  'images-to-pdf': ['pages', 'compose'],
+  'compress-images': ['shrink', 'batch'],
+  'convert-images': ['formats', 'batch'],
+  'resize-images': ['sizing', 'batch'],
 };
 
-/**
- * 拖放区下面的四张卖点卡。一眼看清"为什么用这个"，比散落各处的小标签清楚。
- * 整个区块是首屏第 2 个入场的，四张卡再各自错开一点（见 styles.css 的 .reveal）。
- */
 export const Features = memo(function Features({ tool }: { readonly tool: Tool }) {
   const { t } = useI18n();
-  const variant: Variant = tool.id === 'pdf-to-images' ? 'pdf-to-images' : tool.group;
+  const items: Item[] = ['local', ...ITEMS[tool.id], 'free'];
   return (
     <section
       className="features reveal"
@@ -42,7 +31,7 @@ export const Features = memo(function Features({ tool }: { readonly tool: Tool }
         {t('features.label')}
       </h2>
       <ul className="features__list">
-        {ITEMS[variant].map((item, index) => (
+        {items.map((item, index) => (
           <li key={item} className="features__item" style={{ '--i': index } as CSSProperties}>
             <span className="features__icon" aria-hidden="true">
               {ICONS[item]}
@@ -58,7 +47,7 @@ export const Features = memo(function Features({ tool }: { readonly tool: Tool }
   );
 });
 
-const ICONS: Record<Item, ReactElement> = {
+const icons = {
   local: (
     <svg viewBox="0 0 24 24">
       <path d="M12 3 4.5 6v5.2c0 4.6 3.2 8.4 7.5 9.8 4.3-1.4 7.5-5.2 7.5-9.8V6L12 3Z" />
@@ -125,4 +114,14 @@ const ICONS: Record<Item, ReactElement> = {
       <path d="M17.5 14v7M14 17.5h7" />
     </svg>
   ),
+};
+
+const ICONS = {
+  ...icons,
+  markdown: icons.editable,
+  word: icons.editable,
+  write: icons.editable,
+  pages: icons.pdfImages,
+  formats: icons.pdfImages,
+  sizing: icons.shrink,
 };

@@ -4,12 +4,43 @@ import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
 import { SITE } from '../site.ts';
 import { pageUrl } from './seo.ts';
-import type { Tool, ToolGroup } from './tools.ts';
+import type { Tool, ToolId } from './tools.ts';
+import { DEFAULT_OPTIONS } from '../core/contracts/options.ts';
 
-const FAQ_COUNT = 6;
-const STEP_COUNT = 3;
+/** 只共用操作相同的步骤，不能让合并图片的用户误以为输出会自动 OCR。 */
+const STEPS: Record<ToolId, readonly [string, string, string]> = {
+  'pdf-to-word': ['1', '2', '3'],
+  'pdf-to-markdown': ['1', 'md.2', 'md.3'],
+  'pdf-to-images': ['pdfImages.1', 'pdfImages.2', 'pdfImages.3'],
+  'word-to-pdf': ['topdf.1', 'topdf.2', 'topdf.3'],
+  'markdown-to-pdf': ['write.1', 'write.2', 'write.3'],
+  'images-to-pdf': ['merge.1', 'merge.2', 'merge.3'],
+  'compress-images': ['image.1', 'image.2', 'image.3'],
+  'convert-images': ['image.1', 'convert.2', 'image.3'],
+  'resize-images': ['image.1', 'resize.2', 'image.3'],
+};
 
-type Variant = ToolGroup | 'pdf-to-images';
+function questions(group: string, ...indices: number[]) {
+  const prefix = group ? 'seo.faq.' + group + '.' : 'seo.faq.';
+  return indices.map((n) => ({
+    q: (prefix + 'q' + n) as MessageKey,
+    a: (prefix + 'a' + n) as MessageKey,
+  }));
+}
+
+const common = questions('', 2, 1, 5);
+const images = questions('image', 2, 6, 5, 1);
+const FAQ = {
+  'pdf-to-word': questions('', 1, 2, 3, 4, 5, 6),
+  'pdf-to-markdown': [...questions('md', 1, 2), ...questions('', 3, 6, 2, 1)],
+  'pdf-to-images': questions('pdfImages', 1, 2, 3, 4, 5, 6),
+  'word-to-pdf': [...questions('docx', 1, 2), ...questions('text', 1), ...common],
+  'markdown-to-pdf': [...questions('write', 1, 2), ...questions('text', 1), ...common],
+  'images-to-pdf': [...questions('merge', 1, 2, 3), ...common],
+  'compress-images': questions('image', 4, 3, 2, 6, 5, 1),
+  'convert-images': [...questions('convert', 1, 2), ...images],
+  'resize-images': [...questions('resize', 1, 2), ...images],
+};
 
 interface SeoContentProps {
   readonly tool: Tool;
@@ -23,37 +54,19 @@ interface SeoContentProps {
  */
 export const SeoContent = memo(function SeoContent({ tool, description }: SeoContentProps) {
   const { t, locale } = useI18n();
-  const variant: Variant = tool.id === 'pdf-to-images' ? 'pdf-to-images' : tool.group;
-
-  // 图片工具和 PDF 转图片各自有专属问答；其余 PDF 文档转换共用一套
-  const faq = useMemo(() => {
-    const faqPrefix =
-      variant === 'image'
-        ? 'seo.faq.image.'
-        : variant === 'pdf-to-images'
-          ? 'seo.faq.pdfImages.'
-          : 'seo.faq.';
-    return Array.from({ length: FAQ_COUNT }, (_, i) => ({
-      q: t(`${faqPrefix}q${i + 1}` as MessageKey),
-      a: t(`${faqPrefix}a${i + 1}` as MessageKey),
-    }));
-  }, [t, variant]);
-
-  // 三步说明按工具变体分四套：PDF 转图片不再说"下载 Word 或 Markdown"
-  const steps = useMemo(() => {
-    const prefix = {
-      'from-pdf': 'seo.how',
-      'pdf-to-images': 'seo.how.pdfImages',
-      'to-pdf': 'seo.how.topdf',
-      image: 'seo.how.image',
-    }[variant];
-    return Array.from({ length: STEP_COUNT }, (_, i) => t(`${prefix}.${i + 1}` as MessageKey));
-  }, [t, variant]);
-
+  const faq = useMemo(
+    () =>
+      FAQ[tool.id].map(({ q, a }) => ({
+        q: t(q),
+        a: t(a, { limit: DEFAULT_OPTIONS.maxPages }),
+      })),
+    [t, tool.id],
+  );
+  const steps = STEPS[tool.id].map((key) => t(('seo.how.' + key) as MessageKey));
   const whyKey: MessageKey =
-    variant === 'image'
+    tool.group === 'image'
       ? 'seo.why.image'
-      : variant === 'pdf-to-images'
+      : tool.id === 'pdf-to-images'
         ? 'seo.why.pdfImages'
         : 'seo.why.body';
 
@@ -64,7 +77,8 @@ export const SeoContent = memo(function SeoContent({ tool, description }: SeoCon
       '@graph': [
         {
           '@type': 'WebApplication',
-          name: 'Local PDF',
+          '@id': url + '#tool',
+          name: t(`tool.${tool.id}.title` as MessageKey) + ' · Local PDF',
           url,
           applicationCategory: 'UtilitiesApplication',
           operatingSystem: 'Any',
@@ -79,6 +93,9 @@ export const SeoContent = memo(function SeoContent({ tool, description }: SeoCon
         },
         {
           '@type': 'FAQPage',
+          '@id': url + '#faq',
+          inLanguage: locale,
+          about: { '@id': url + '#tool' },
           mainEntity: faq.map((f) => ({
             '@type': 'Question',
             name: f.q,
@@ -88,7 +105,7 @@ export const SeoContent = memo(function SeoContent({ tool, description }: SeoCon
       ],
     };
     return JSON.stringify(jsonLd).replace(/</g, '\\u003c');
-  }, [description, faq, locale, tool]);
+  }, [description, faq, locale, t, tool]);
 
   return (
     <div className="content reveal" style={{ '--i': 4 } as CSSProperties}>
@@ -111,7 +128,7 @@ export const SeoContent = memo(function SeoContent({ tool, description }: SeoCon
         <p>{t(whyKey)}</p>
       </section>
 
-      <section className="seo seo--faq">
+      <section className="seo seo--faq" id="faq">
         <h2>{t('seo.faq.title')}</h2>
         <div className="faq">
           {faq.map((f, i) => (

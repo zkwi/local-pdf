@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { renderSitemap, renderToolPage } from '../scripts/prerender-tools.tsx';
 import { HOME } from '../src/ui/tools.ts';
+import { DEFAULT_OPTIONS } from '../src/core/contracts/options.ts';
 import { formatToolDocTitle, joinDescription } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
 import { ja } from '../src/i18n/messages/ja.ts';
@@ -22,7 +23,9 @@ describe('index.html 的静态 SEO 内容', () => {
   it('FAQ 问答与英文文案表一字不差', () => {
     for (let i = 1; i <= 6; i++) {
       expect(text).toContain(en[`seo.faq.q${i}` as keyof typeof en]);
-      expect(text).toContain(en[`seo.faq.a${i}` as keyof typeof en]);
+      expect(text).toContain(
+        en[`seo.faq.a${i}` as keyof typeof en].replace('{limit}', String(DEFAULT_OPTIONS.maxPages)),
+      );
     }
   });
 
@@ -59,9 +62,7 @@ describe('index.html 的静态 SEO 内容', () => {
     expect(html).toContain('property="og:title"');
     expect(html).toContain('property="og:locale"');
     expect(html).toContain('property="og:image:alt"');
-    expect(html).toContain(
-      'content="Local PDF: 9 PDF &amp; image tools, entirely in your browser"',
-    );
+    expect(html).toContain('content="' + en['meta.imageAlt'] + '"');
   });
 
   it('meta description 与 og:description 均与英文文案表一致，且声明深浅色 theme-color', () => {

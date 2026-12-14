@@ -8,7 +8,8 @@ import { ja } from '../src/i18n/messages/ja.ts';
 import { zhCN } from '../src/i18n/messages/zh-CN.ts';
 import { zhTW } from '../src/i18n/messages/zh-TW.ts';
 import { SITE } from '../src/site.ts';
-import { TOOLS } from '../src/ui/tools.ts';
+import { TOOLS, toolById } from '../src/ui/tools.ts';
+import type { ToolId } from '../src/ui/tools.ts';
 
 const template = readFileSync(new URL('../index.html', import.meta.url), 'utf-8');
 const languages = ['en', 'zh-CN', 'zh-TW', 'ja'] as const;
@@ -40,6 +41,11 @@ describe('四种语言的静态工具页', () => {
         expect(page).toContain('property="og:url" content="' + url + '"');
         expect(page).not.toContain('name="robots"');
         expect(page).not.toContain('undefined');
+        expect(page).not.toContain('{limit}');
+        expect(page).not.toMatch(/>(?:seo|features)\.[\w.]+</);
+        expect(page).toContain(
+          'property="og:image:alt" content="' + messages['meta.imageAlt'] + '"',
+        );
         const title = page.match(/<title>(.*?)<\/title>/)![1];
         const desc = page.match(/name="description" content="([^"]+)"/)![1];
         titles.add(title);
@@ -59,6 +65,8 @@ describe('四种语言的静态工具页', () => {
           softwareVersion: SITE.version,
         });
         const questions = graph[1].mainEntity;
+        expect(graph[0].name).toContain(messages[`tool.${tool.id}.title`]);
+        expect(graph[1].about['@id']).toBe(graph[0]['@id']);
         expect(questions).toHaveLength(6);
         const visible = plain(page.split('<script type="application/ld+json">')[0]);
         for (const question of questions) {
@@ -71,6 +79,37 @@ describe('四种语言的静态工具页', () => {
     }
     expect(titles.size).toBe(36);
     expect(descriptions.size).toBe(36);
+  });
+
+  it('九个工具分别说明输入、输出和限制，不套用其他工具的说明', () => {
+    for (const locale of languages) {
+      const messages = tables[locale];
+      const page = (id: ToolId) => plain(renderToolPage(template, toolById(id), locale));
+      const guides = new Set<string>();
+      const questions = new Set<string>();
+      for (const tool of TOOLS) {
+        const html = page(tool.id);
+        const guide = html.match(/<ol class="steps">(.+?)<\/ol>/)![1];
+        expect(guide.match(/<li>/g)).toHaveLength(3);
+        guides.add(guide);
+        questions.add(html.match(/<div class="faq">(.+?)<\/div>/)![1]);
+        if (tool.id !== 'pdf-to-word') expect(html).not.toContain(messages['seo.faq.q4']);
+        if (tool.group !== 'from-pdf') expect(html).not.toContain(messages['seo.faq.q3']);
+        if (tool.group === 'image' && tool.id !== 'compress-images') {
+          expect(html).not.toContain(messages['seo.faq.image.q4']);
+        }
+      }
+      expect(guides.size).toBe(9);
+      expect(questions.size).toBe(9);
+      expect(page('pdf-to-markdown')).toContain('manifest.json');
+      expect(page('pdf-to-markdown')).toContain(messages['seo.faq.md.q2']);
+      expect(page('word-to-pdf')).toContain(messages['seo.faq.docx.q1']);
+      expect(page('markdown-to-pdf')).toContain(messages['seo.faq.write.q1']);
+      expect(page('images-to-pdf')).toContain(messages['seo.faq.merge.q2']);
+      expect(page('images-to-pdf')).not.toContain(messages['features.vector.title']);
+      expect(page('convert-images')).toContain(messages['seo.faq.convert.q1']);
+      expect(page('resize-images')).toContain(messages['seo.faq.resize.q2']);
+    }
   });
 
   it('站点地图列出所有规范地址，每页都回链到包括自己在内的全部语言', () => {
