@@ -65,7 +65,11 @@ export function buildBlocksForRegion(region: Region, ctx: BlockContext): LayoutB
     const prev = lines[i - 1];
     const line = lines[i];
     const noisy = ctx.noisyFontSizes === true;
-    if (shouldBreak(prev, line, { baseGap, regionLeft, regionRight, noisy })) {
+    const number = separateNumber(line);
+    const numbered =
+      number !== null &&
+      (separateNumber(prev) === number - 1 || separateNumber(lines[i + 1]) === number + 1);
+    if (numbered || shouldBreak(prev, line, { baseGap, regionLeft, regionRight, noisy })) {
       groups.push(current);
       current = [line];
     } else {
@@ -86,6 +90,15 @@ export function buildBlocksForRegion(region: Region, ctx: BlockContext): LayoutB
   return groups.map((group) =>
     classify(group, ctx, regionLeft, alignLeft, regionRight, group.some(hasRowSibling)),
   );
+}
+
+/** 独立排版的「01    标题」没有标点。只有相邻行也连续编号时才分段，原样保留前导零。 */
+function separateNumber(line?: TextLine): number | null {
+  if (!line || line.spans.length < 2) return null;
+  const [label, body] = line.spans;
+  if (body.bbox.x - right(label.bbox) < line.fontSize) return null;
+  const digits = label.text.trim();
+  return /^\d{1,3}$/.test(digits) ? Number(digits) : null;
 }
 
 interface BreakContext {

@@ -194,15 +194,15 @@ async (page) => {
     if (bitmap.imagesSkipped!==0 || !new TextDecoder().decode(bitmap.bytes).includes('/Subtype /Image') || emf.imagesSkipped!==1 || !emf.unsupportedImageFormats.includes('EMF')) throw new Error('Legacy Word image was lost or unsupported format was not reported');
 
     // 5. Word 标题与段落级 keepNext 防孤行落页底：页底只剩标题高度时标题应与正文一起移至第 2 页
-    const buildOrphanDocx = (mode) => {
-      const filler =
+    const buildOrphanDocx = (mode, firstParagraphs, properties = '') => {
+      const filler = firstParagraphs ??
         Array.from({length:27},(_,idx)=>`<w:p><w:pPr><w:spacing w:after="240" w:line="280" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>Filler paragraph ${idx+1}</w:t></w:r></w:p>`).join('') +
         `<w:p><w:pPr><w:spacing w:after="480" w:line="280" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="22"/></w:rPr><w:t>Filler paragraph 28</w:t></w:r></w:p>`;
       const styleDef = mode === 'style'
         ? `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:keepNext/><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>`
         : `<w:style w:type="paragraph" w:styleId="PlainLead"><w:name w:val="plain lead"/><w:pPr><w:spacing w:before="120" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="32"/></w:rPr></w:style>`;
       const styleRef = mode === 'style' ? 'Heading1' : 'PlainLead';
-      const inlineKeep = mode === 'paragraph' ? '<w:keepNext/>' : '';
+      const inlineKeep = (mode === 'paragraph' ? '<w:keepNext/>' : '') + properties;
       return new Blob([zipSync({
         '[Content_Types].xml': strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`),
         '_rels/.rels': strToU8(`<Relationships xmlns="${relationships}"><Relationship Id="document" Type="${office}/officeDocument" Target="word/document.xml"/></Relationships>`),
@@ -234,7 +234,21 @@ async (page) => {
     const headingPage = styleGuarded.hPage;
     const bodyPage = styleGuarded.bPage;
 
-    return {fieldCases:5,pages:count,inlineGapAfterBold:Number(inlineGapAfterBold.toFixed(2)),unevenDescX:Number(unevenDescX.toFixed(1)),tallImgH:Number(tallImgBox.h.toFixed(1)),headingPage,bodyPage,wideContentPages:wide.pages,legacyImages:2,remainingFrames:document.querySelectorAll('iframe').length};
+    // 6. Word 的段前分页直接写在段落上，既要在短页强制分页，也不能产生首张空白页。
+    const lead = '<w:p><w:r><w:t>First page</w:t></w:r></w:p>';
+    const breaks = [
+      [lead, '<w:pageBreakBefore/>', 2],
+      [lead, '<w:pageBreakBefore w:val="0"/>', 1],
+      ['', '<w:pageBreakBefore/>', 1],
+    ];
+    for (const [prefix, property, expected] of breaks) {
+      const source = buildOrphanDocx('style', prefix, property);
+      const pos = await locateMarkers((await htmlToPdf((doc,signal)=>prepareDocx(doc,source,signal),{cjk:'zh-CN'})).bytes);
+      if (pos.hPage !== expected || pos.bPage !== expected || pos.numPages !== expected)
+        throw new Error(`Word paragraph pageBreakBefore expected page ${expected}: ${JSON.stringify(pos)}`);
+    }
+
+    return {fieldCases:5,pages:count,inlineGapAfterBold:Number(inlineGapAfterBold.toFixed(2)),unevenDescX:Number(unevenDescX.toFixed(1)),tallImgH:Number(tallImgBox.h.toFixed(1)),headingPage,bodyPage,wideContentPages:wide.pages,legacyImages:2,breakCases:breaks.length,remainingFrames:document.querySelectorAll('iframe').length};
   });
   if (result.remainingFrames !== 0) throw new Error('Conversion frame leaked');
   return result;

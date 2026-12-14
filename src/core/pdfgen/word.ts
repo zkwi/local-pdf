@@ -241,15 +241,15 @@ export function extractKeepNextStyles(stylesXml: string): string[] {
 }
 
 /**
- * 为直接写了 <w:pPr><w:keepNext/></w:pPr> 或 <w:outlineLvl/> 的段落插书签标记，
- * 让渲染后能补回 break-after: avoid（样式级已覆盖的段落不必改写 XML）。
+ * docx-preview 会处理样式里的段前分页，但忽略段落直接指定的 pageBreakBefore。
+ * 用临时书签一起保留段前分页与 keepNext，渲染后再恢复到对应的段落。
  */
-export function patchKeepNextParagraphs(
+function patchParagraphBreaks(
   xml: string,
   counter: { n: number },
   coveredStyles: ReadonlySet<string> = new Set(),
 ): string {
-  if (!/keepNext|outlineLvl/.test(xml)) return xml;
+  if (!/keepNext|outlineLvl|pageBreakBefore/.test(xml)) return xml;
   const ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror') !== null) return xml;
@@ -260,13 +260,15 @@ export function patchKeepNextParagraphs(
     );
     if (pPr === undefined) continue;
     let keep: boolean | undefined;
+    let newPage = false;
     let outline = false;
     let styleId: string | undefined;
     for (const child of [...pPr.children]) {
       if (child.namespaceURI !== ns) continue;
-      if (child.localName === 'keepNext') {
-        const val = child.getAttributeNS(ns, 'val');
-        keep = val === null || val === '' || !FALSE_VAL.test(val.trim());
+      if (child.localName === 'keepNext' || child.localName === 'pageBreakBefore') {
+        const enabled = !FALSE_VAL.test(child.getAttributeNS(ns, 'val')?.trim() ?? '');
+        if (child.localName === 'keepNext') keep = enabled;
+        else newPage = enabled;
       } else if (child.localName === 'outlineLvl') {
         const val = Number(child.getAttributeNS(ns, 'val'));
         if (Number.isFinite(val) && val >= 0 && val <= 8) outline = true;
@@ -274,13 +276,18 @@ export function patchKeepNextParagraphs(
         styleId = child.getAttributeNS(ns, 'val') ?? undefined;
       }
     }
-    const shouldKeep = keep === true || (keep !== false && outline);
-    if (!shouldKeep) continue;
-    if (styleId !== undefined && coveredStyles.has(styleId)) continue;
+    const shouldKeep =
+      (keep === true || (keep !== false && outline)) &&
+      (styleId === undefined || !coveredStyles.has(styleId));
+    if (!shouldKeep && !newPage) continue;
     const id = 95000 + counter.n++;
     const start = doc.createElementNS(ns, 'w:bookmarkStart');
     start.setAttributeNS(ns, 'w:id', String(id));
-    start.setAttributeNS(ns, 'w:name', `lp-keep-next-${id}`);
+    start.setAttributeNS(
+      ns,
+      'w:name',
+      `lp-para-${newPage ? 'page-' : ''}${shouldKeep ? 'keep-' : ''}${id}`,
+    );
     const end = doc.createElementNS(ns, 'w:bookmarkEnd');
     end.setAttributeNS(ns, 'w:id', String(id));
     pPr.after(start, end);
@@ -326,7 +333,7 @@ export async function withPageFields(file: Blob): Promise<PreprocessedDocx> {
     const xml = strFromU8(data);
     let next = patchPageFields(xml, counter);
     if (name === 'word/document.xml') {
-      next = patchKeepNextParagraphs(next, counter, styleSet);
+      next = patchParagraphBreaks(next, counter, styleSet);
     }
     if (next !== xml) modified.set(name, strToU8(next));
   }
@@ -361,15 +368,18 @@ function markPageFields(container: HTMLElement): void {
   }
 }
 
-/** 还原段落级 <w:keepNext/> 与样式级标题的 break-after: avoid，防止标题孤行落页底 */
-function applyKeepNext(
+/** 多栏容器中每一栏对应一页，段前分页必须换栏，标题与下段则尽量不拆开。 */
+function applyParagraphBreaks(
   doc: Document,
   container: HTMLElement,
   keepNextStyles: readonly string[],
 ): void {
-  for (const anchor of container.querySelectorAll<HTMLElement>('span[id^="lp-keep-next-"]')) {
+  for (const anchor of container.querySelectorAll<HTMLElement>('span[id^="lp-para-"]')) {
     const paragraph = anchor.closest('p');
-    if (paragraph !== null) paragraph.style.breakAfter = 'avoid';
+    if (paragraph !== null) {
+      if (anchor.id.includes('-page-')) paragraph.style.breakBefore = 'column';
+      if (anchor.id.includes('-keep-')) paragraph.style.breakAfter = 'avoid';
+    }
     anchor.remove();
   }
   const escapeSelector = (cls: string): string =>
@@ -435,7 +445,7 @@ export async function prepareDocx(
 
   // 样式表要留在文档里；正文会被搬走，节容器随后清掉
   for (const style of container.querySelectorAll('style')) doc.head.append(style);
-  applyKeepNext(doc, container, keepNextStyles);
+  applyParagraphBreaks(doc, container, keepNextStyles);
   applyNumbering(doc, container);
   markPageFields(container);
 

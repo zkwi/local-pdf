@@ -131,6 +131,34 @@ describe('buildBlocksForRegion', () => {
     expect(blocks.every((b) => b.kind === 'list-item')).toBe(true);
   });
 
+  it('保留独立排版的连续序号，不把 01 到 05 五行内容连成一段', () => {
+    const blocks = analyze(
+      Array.from({ length: 5 }, (_, i) => [
+        line('0' + (i + 1), 74, 100 + i * 20, 10, { fontSize: 9, bold: true }),
+        line('Item ' + (i + 1), 104, 100 + i * 20, 160, { fontSize: 10.5 }),
+      ]).flat(),
+    );
+    expect(blocks.map((b) => b.kind)).toEqual(Array(5).fill('paragraph'));
+  });
+
+  it('年份和正文中的普通数字不触发无标点编号分段', () => {
+    for (const [a, b, gap] of [
+      ['2024', '2025', 20],
+      ['12', '13', 2],
+      ['09', '12', 20],
+    ] as const) {
+      const width = a.length * 5;
+      const x = 74 + width + gap;
+      const blocks = analyze([
+        line(a, 74, 100, width),
+        line('days in March', x, 100, 140),
+        line(b, 74, 115, width),
+        line('days in April', x, 115, 140),
+      ]);
+      expect(blocks, a).toHaveLength(1);
+    }
+  });
+
   it('首行缩进被当作新段开始', () => {
     const blocks = analyze([
       line('前一段最后一行前一段最后一行前一段最后一行', 72, 100, 400),
