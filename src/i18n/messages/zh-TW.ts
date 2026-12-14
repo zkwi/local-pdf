@@ -11,7 +11,7 @@ export const zhTW: Messages = {
   'app.docTitle': 'PDF 轉 Word（DOCX），支援掃描檔 OCR · Local PDF',
 
   'drop.title': '把 PDF 拖到這裡，或點擊選擇',
-  'drop.hint': '支援多個檔案\u00a0· 檔案不會離開這台電腦',
+  'drop.hint': '可複選\u00a0· 檔案留在此裝置',
 
   'drop.choose': '選擇 PDF 檔案',
   'drop.overlay': '放開即可開始轉換',
@@ -105,7 +105,7 @@ export const zhTW: Messages = {
   'drop.title.word': '把 Word 文件（.docx）拖到這裡，或點擊選擇',
   'drop.title.markdown': '把 Markdown\u00a0檔案拖到這裡，或點擊選擇',
   'drop.title.images': '把圖片拖到這裡，或點擊選擇',
-  'drop.hint.markdown': '可以把 .md 引用的圖片一起拖進來\u00a0· 也可以直接 Ctrl+V 貼上文字',
+  'drop.hint.markdown': '可一併選取 .md 引用的圖片，或在下方編輯器中貼上文字',
   'drop.hint.images': '支援 JPG、PNG、WebP、GIF 等\u00a0· 依加入順序排列，之後可以拖曳調整',
   'drop.choose.word': '選擇 Word 文件',
   'drop.choose.markdown': '選擇 Markdown 檔案',
@@ -422,7 +422,7 @@ export const zhTW: Messages = {
     '在瀏覽器中免費將 PDF 轉為可編輯的 Word（.docx），重建段落、表格和圖片，掃描頁面會自動執行 OCR。免註冊，檔案不上傳。',
   'meta.suffix': '免費使用，檔案不上傳。',
   'seo.how.title': '三步完成',
-  'seo.how.1': '把 PDF 拖進頁面，或按 Ctrl+V 貼上，或先試試範例檔案。',
+  'seo.how.1': '選取、拖入或貼上 PDF，也可以先試試範例檔案。',
   'seo.how.2': '瀏覽器會擷取文字、重建段落和表格，並視需要辨識掃描頁面。',
   'seo.how.3': '下載 .docx 並以 Word 開啟，依轉換報告的提示核對版面。',
   'seo.why.title': '為什麼要在本機轉換',
@@ -517,8 +517,7 @@ export const zhTW: Messages = {
   'tool.resize-images.lede':
     '依寬度、高度、長邊或百分比批次等比例縮小圖片。指定像素尺寸時可置中裁切或留白。',
   'drop.title.imageTools': '把圖片或資料夾拖到這裡，或點擊選擇',
-  'drop.hint.imageTools':
-    '支援 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可一次選很多張\u00a0· 圖片不會離開這台電腦',
+  'drop.hint.imageTools': '支援 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可複選，圖片留在此裝置',
   'drop.folder': '選擇資料夾',
   'drop.folder.long': '也可以選擇整個資料夾',
   'compat.mobile.banner': '手機記憶體有限，大型檔案和掃描檔建議用電腦轉換。',
@@ -608,7 +607,7 @@ export const zhTW: Messages = {
     'JPG 與 WebP 可調整畫質，PNG 可減色並保留透明。也可設定每張圖的目標大小。',
   'features.batch.title': '批次處理，一鍵打包',
   'features.batch.body': '一次拖進幾百張或整個資料夾，自動批次處理，結果依原目錄打成一個 zip。',
-  'seo.how.image.1': '把圖片或整個資料夾拖進頁面，也可以按 Ctrl+V 貼上截圖。',
+  'seo.how.image.1': '選取多張圖片或整個資料夾，也可以貼上截圖。',
   'seo.how.image.2': '選擇畫質或設定每張圖的目標大小，查看壓縮後的尺寸與檔案大小。',
   'seo.how.image.3': '點縮圖對比原圖和結果，滿意後單張下載，或一鍵打包成 zip。',
   'seo.why.image':
@@ -669,7 +668,7 @@ export const zhTW: Messages = {
   'features.pdfRange.title': '依頁碼範圍一鍵打包',
   'features.pdfRange.body':
     '可匯出全部頁，也可只選 1-3, 5, 8- 等指定頁碼；單頁直接下載圖片，多頁自動打包成 zip。',
-  'seo.how.pdfImages.1': '把 PDF 拖進頁面，或按 Ctrl+V 貼上，也可以先試試範例檔案。',
+  'seo.how.pdfImages.1': '選取 PDF 檔案或將它拖入頁面，也可先試試範例 PDF。',
   'seo.how.pdfImages.2':
     '依需求選擇 PNG 或 JPEG、清晰度（96 / 150 / 300 DPI）和頁碼範圍；每頁都在你的瀏覽器裡本機轉出。',
   'seo.how.pdfImages.3': '單頁直接下載圖片，多頁一鍵下載打包好的 zip 圖片包。',

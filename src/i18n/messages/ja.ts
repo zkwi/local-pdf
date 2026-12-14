@@ -11,7 +11,7 @@ export const ja: Messages = {
   'app.docTitle': 'PDF を Word（DOCX）に変換、スキャン画像の OCR にも対応 · Local PDF',
 
   'drop.title': 'PDF をここにドロップ、またはクリックして選択',
-  'drop.hint': '複数ファイル対応\u00a0· ファイルはこのパソコンから出ません',
+  'drop.hint': '複数選択可\u00a0· ファイルはこの端末から出ません',
 
   'drop.choose': 'PDF ファイルを選択',
   'drop.overlay': 'ドロップして変換を開始',
@@ -107,7 +107,7 @@ export const ja: Messages = {
   'drop.title.markdown': 'Markdown ファイルをここにドロップ、またはクリックして選択',
   'drop.title.images': '画像をここにドロップ、またはクリックして選択',
   'drop.hint.markdown':
-    '.md が参照する画像も一緒にドロップできます\u00a0· Ctrl+V でテキストの貼り付けも可',
+    '.md から参照する画像も一緒に選べます。下のエディターにテキストを貼り付けることもできます',
   'drop.hint.images':
     'JPG、PNG、WebP、GIF など\u00a0· 追加した順に並び、あとからドラッグで並べ替えできます',
   'drop.choose.word': 'Word 文書を選択',
@@ -451,7 +451,7 @@ export const ja: Messages = {
     'PDF を編集可能な Word（.docx）に無料で変換。段落、表、画像を復元し、スキャンしたページは OCR で読み取ります。登録もファイルのアップロードも不要です。',
   'meta.suffix': '無料で利用でき、ファイルのアップロードは不要です。',
   'seo.how.title': '使い方は 3 ステップ',
-  'seo.how.1': 'PDF をページにドロップするか、Ctrl+V で貼り付けるか、まずサンプルを試します。',
+  'seo.how.1': 'PDF を選ぶか、ドラッグまたは貼り付けで追加します。サンプルでも試せます。',
   'seo.how.2':
     'ブラウザで文字を抽出し、段落や表を復元します。スキャンしたページには必要に応じて OCR を使います。',
   'seo.how.3': '.docx をダウンロードし、Word で開いて変換レポートに示されたページを確認します。',
@@ -555,7 +555,7 @@ export const ja: Messages = {
     '幅、高さ、長辺、割合で画像を一括縮小。ピクセル数を指定し、中央で切り抜くか余白を付けて収めることもできます。',
   'drop.title.imageTools': '画像またはフォルダーをここにドロップ、またはクリックして選択',
   'drop.hint.imageTools':
-    'JPG・PNG・WebP・GIF・BMP・AVIF・SVG に対応\u00a0· 何枚でもまとめて選べます\u00a0· 画像はこのパソコンから出ません',
+    'JPG・PNG・WebP・GIF・BMP・AVIF・SVG に対応\u00a0· 複数選択可。画像はこの端末から出ません',
   'drop.folder': 'フォルダーを選択',
   'drop.folder.long': 'フォルダーごと選ぶこともできます',
   'compat.mobile.banner':
@@ -666,7 +666,7 @@ export const ja: Messages = {
   'features.batch.body':
     '数百枚やフォルダーごとドロップして自動でまとめて処理し、元のフォルダー構成のまま 1 つの zip にします。',
   'seo.how.image.1':
-    '画像やフォルダーごとページにドロップするか、Ctrl+V でスクリーンショットを貼り付けます。',
+    '画像を複数選択するかフォルダーごと追加します。スクリーンショットの貼り付けもできます。',
   'seo.how.image.2': '画質または 1 枚あたりの目標サイズを選び、圧縮後の寸法と容量を確認します。',
   'seo.how.image.3':
     'サムネイルをクリックして元の画像と比較し、1 枚ずつ、またはまとめて zip でダウンロードします。',
@@ -732,8 +732,7 @@ export const ja: Messages = {
   'features.pdfRange.title': 'ページ範囲指定と zip 一括保存',
   'features.pdfRange.body':
     '全ページでも 1-3, 5, 8- のような範囲指定でも書き出し可能。1 ページは画像そのまま、複数ページは zip にまとめます。',
-  'seo.how.pdfImages.1':
-    'PDF をページにドロップするか、Ctrl+V で貼り付けるか、まずサンプルを試します。',
+  'seo.how.pdfImages.1': 'PDF を選択するか、ページにドラッグします。サンプル PDF でも試せます。',
   'seo.how.pdfImages.2':
     'PNG または JPEG、解像度（96 / 150 / 300 DPI）、必要に応じてページ範囲を選びます。描画はすべてブラウザ内で行われます。',
   'seo.how.pdfImages.3':

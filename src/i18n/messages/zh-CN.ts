@@ -13,7 +13,7 @@ export const zhCN = {
   'app.docTitle': 'PDF 转 Word（DOCX），支持扫描件 OCR · Local PDF',
 
   'drop.title': '把 PDF 拖到这里，或点击选择',
-  'drop.hint': '支持多个文件\u00a0· 文件不会离开这台电脑',
+  'drop.hint': '可多选\u00a0· 文件保留在本机',
 
   'drop.choose': '选择 PDF 文件',
   'drop.overlay': '松开即可开始转换',
@@ -106,7 +106,7 @@ export const zhCN = {
   'drop.title.word': '把 Word 文档（.docx）拖到这里，或点击选择',
   'drop.title.markdown': '把 Markdown\u00a0文件拖到这里，或点击选择',
   'drop.title.images': '把图片拖到这里，或点击选择',
-  'drop.hint.markdown': '可以把 .md 引用的图片一起拖进来\u00a0· 也可以直接 Ctrl+V 粘贴文本',
+  'drop.hint.markdown': '可同时选择 .md 引用的图片，也可在下方编辑器里粘贴文本',
   'drop.hint.images': '支持 JPG、PNG、WebP、GIF 等\u00a0· 按添加顺序排列，之后可以拖动调整',
   'drop.choose.word': '选择 Word 文档',
   'drop.choose.markdown': '选择 Markdown 文件',
@@ -423,7 +423,7 @@ export const zhCN = {
     '在浏览器里免费将 PDF 转成可编辑的 Word（.docx），重建段落、表格和图片，扫描页自动 OCR。无需注册，文件不上传。',
   'meta.suffix': '免费使用，文件不上传。',
   'seo.how.title': '三步完成',
-  'seo.how.1': '把 PDF 拖进页面，或按 Ctrl+V 粘贴，或先试试示例文件。',
+  'seo.how.1': '选择、拖入或粘贴 PDF，也可以先试试示例文件。',
   'seo.how.2': '浏览器会提取文字、重建段落和表格，并按需识别扫描页。',
   'seo.how.3': '下载 .docx，用 Word 打开。按转换报告中的提示核对版面。',
   'seo.why.title': '为什么要在本地转换',
@@ -518,8 +518,7 @@ export const zhCN = {
   'tool.resize-images.lede':
     '按宽度、高度、长边或百分比批量等比缩小图片。指定像素尺寸时可居中裁剪或留边。',
   'drop.title.imageTools': '把图片或文件夹拖到这里，或点击选择',
-  'drop.hint.imageTools':
-    '支持 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可一次选很多张\u00a0· 图片不会离开这台电脑',
+  'drop.hint.imageTools': '支持 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可多选，图片保留在本机',
   'drop.folder': '选择文件夹',
   'drop.folder.long': '也可以选择整个文件夹',
   'compat.mobile.banner': '手机内存有限，大文件和扫描件建议用电脑转换。',
@@ -608,7 +607,7 @@ export const zhCN = {
   'features.shrink.body': 'JPG 和 WebP 可调画质，PNG 可减色保留透明。还可设置每张图的目标大小。',
   'features.batch.title': '批量处理，一键打包',
   'features.batch.body': '一次拖进几百张或整个文件夹，自动批量处理，结果按原目录打成一个 zip。',
-  'seo.how.image.1': '把图片或整个文件夹拖进页面，也可以按 Ctrl+V 粘贴截图。',
+  'seo.how.image.1': '选择多张图片或整个文件夹，也可以粘贴截图。',
   'seo.how.image.2': '选择画质或设置每张图的目标大小，查看压缩后的尺寸和体积。',
   'seo.how.image.3': '点缩略图对比原图和结果，满意后单张下载，或一键打包成 zip。',
   'seo.why.image':
@@ -669,7 +668,7 @@ export const zhCN = {
   'features.pdfRange.title': '按页码范围一键打包',
   'features.pdfRange.body':
     '可导出全部页，也可只选 1-3, 5, 8- 等指定页码；单页直接下载图片，多页自动打成 zip。',
-  'seo.how.pdfImages.1': '把 PDF 拖进页面，或按 Ctrl+V 粘贴，也可以先试试示例文件。',
+  'seo.how.pdfImages.1': '选择 PDF 文件或把它拖入页面，也可先试试示例 PDF。',
   'seo.how.pdfImages.2':
     '按需选择 PNG 或 JPEG、清晰度（96 / 150 / 300 DPI）和页码范围；每页都在你的浏览器里本地渲染。',
   'seo.how.pdfImages.3': '单页直接下载图片，多页一键下载打包好的 zip 图片包。',

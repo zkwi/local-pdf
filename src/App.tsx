@@ -421,6 +421,7 @@ export function App() {
                 target="_blank"
                 rel="noopener noreferrer"
                 title={t('app.github')}
+                aria-label={t('app.github')}
               >
                 <GitHubIcon />
                 <span>GitHub</span>

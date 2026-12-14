@@ -11,7 +11,7 @@ export const en: Messages = {
   'app.docTitle': 'PDF to Word (DOCX) with OCR for Scans · Local PDF',
 
   'drop.title': 'Drop PDF files here, or click to choose',
-  'drop.hint': 'Multiple files supported\u00a0· files never leave this computer',
+  'drop.hint': 'Choose multiple files\u00a0· files stay on this device',
 
   'drop.choose': 'Choose PDF files',
   'drop.overlay': 'Drop to start converting',
@@ -109,7 +109,7 @@ export const en: Messages = {
   'drop.title.markdown': 'Drop Markdown files here, or click to choose',
   'drop.title.images': 'Drop images here, or click to choose',
   'drop.hint.markdown':
-    'Drop the images a .md refers to along with it\u00a0· or paste text with Ctrl+V',
+    'Select local images along with the .md file or paste text into the editor below',
   'drop.hint.images':
     'JPG, PNG, WebP, GIF and more\u00a0· kept in the order added, drag to rearrange',
   'drop.choose.word': 'Choose Word documents',
@@ -455,7 +455,7 @@ export const en: Messages = {
     'Convert PDFs to editable Word documents (.docx) for free. Recover paragraphs, tables and images, with automatic OCR for scanned pages. No file uploads.',
   'meta.suffix': 'Free to use, with no file uploads.',
   'seo.how.title': 'How it works',
-  'seo.how.1': 'Drop a PDF onto the page, paste it with Ctrl+V, or try the sample file first.',
+  'seo.how.1': 'Choose, drop or paste a PDF, or start with the sample file.',
   'seo.how.2':
     'The browser extracts text, rebuilds paragraphs and tables, and uses OCR on scanned pages when needed.',
   'seo.how.3':
@@ -561,7 +561,7 @@ export const en: Messages = {
     'Resize images in bulk by width, height, long side or percentage. Crop or pad to exact pixel dimensions.',
   'drop.title.imageTools': 'Drop images or a folder here, or click to choose',
   'drop.hint.imageTools':
-    'JPG, PNG, WebP, GIF, BMP, AVIF, SVG\u00a0· choose as many as you like\u00a0· images never leave this computer',
+    'JPG, PNG, WebP, GIF, BMP, AVIF, SVG\u00a0· select multiple images, all processed on this device',
   'drop.folder': 'Choose a folder',
   'drop.folder.long': 'or choose a whole folder',
   'compat.mobile.banner':
@@ -670,8 +670,7 @@ export const en: Messages = {
   'features.batch.title': 'Whole batches at once',
   'features.batch.body':
     'Drop hundreds of images or a whole folder to process them in one batch and download a single zip that mirrors your folders.',
-  'seo.how.image.1':
-    'Drop images or a whole folder onto the page, or paste a screenshot with Ctrl+V.',
+  'seo.how.image.1': 'Choose multiple images, add a folder or paste a screenshot.',
   'seo.how.image.2':
     'Choose a quality level or a target size per image. Check the resulting dimensions and file sizes.',
   'seo.how.image.3':
@@ -739,8 +738,7 @@ export const en: Messages = {
   'features.pdfRange.title': 'Pick pages, download as zip',
   'features.pdfRange.body':
     'Export every page or only a range such as 1-3, 5, 8-; a single page downloads directly and multiple pages are packed into one zip.',
-  'seo.how.pdfImages.1':
-    'Drop a PDF onto the page, paste it with Ctrl+V, or try the sample file first.',
+  'seo.how.pdfImages.1': 'Choose a PDF, drag it onto the page or try the sample PDF first.',
   'seo.how.pdfImages.2':
     'Pick PNG or JPEG, resolution (96 / 150 / 300 DPI) and an optional page range; every page is rendered right inside your browser.',
   'seo.how.pdfImages.3':

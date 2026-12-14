@@ -566,15 +566,15 @@ h3 {
   text-wrap: balance;
 }
 
-/* 触屏上没有 Ctrl+V，这一行说明不显示 */
+.dropzone__hint-line {
+  display: block;
+}
+
+/* 触屏上不显示桌面键盘快捷键。 */
 @media (pointer: coarse) {
   .dropzone__hint-line {
     display: none;
   }
-}
-
-.dropzone__hint-line {
-  display: block;
 }
 
 .dropzone__button {
@@ -2482,6 +2482,54 @@ h3 {
   .composer__bar .btn--primary {
     width: 100%;
     margin-left: 0;
+  }
+}
+
+/* 窄屏下按文字分配三列，完整显示 Markdown 等较长的工具名。 */
+@media (width <= 380px) {
+  .app {
+    gap: var(--s-4);
+  }
+
+  .masthead,
+  .masthead__actions,
+  .toolnav {
+    gap: 6px;
+  }
+
+  .ghlink {
+    padding: 9px;
+  }
+
+  .ghlink span {
+    display: none;
+  }
+
+  .toolnav__list {
+    grid-template-columns: repeat(3, auto);
+  }
+
+  .toolnav__item {
+    padding-inline: 2px;
+    font-size: 12.5px;
+  }
+
+  .dropzone__orb,
+  .dropzone:not(.dropzone--compact) .dropzone__title {
+    display: none;
+  }
+
+  .dropzone:not(.dropzone--compact) .dropzone__picker {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding-top: 16px;
+  }
+
+  .dropzone:not(.dropzone--compact) .dropzone__button {
+    order: -1;
+    margin: 0;
   }
 }
 
