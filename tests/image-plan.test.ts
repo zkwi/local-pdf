@@ -19,7 +19,7 @@ import {
 } from '../src/core/image/plan.ts';
 import type { ImageJobOptions } from '../src/core/image/plan.ts';
 import { encodePng } from '../src/core/image/png.ts';
-import { displaySize, sniffImage } from '../src/core/image/sniff.ts';
+import { displaySize, sniffImage, sniffImageFile } from '../src/core/image/sniff.ts';
 import {
   ensureSvgNamespace,
   planSvgViewport,
@@ -278,6 +278,37 @@ describe('文件头识别', () => {
     expect(one).toMatchObject({ format: 'gif', width: 10, height: 20, animated: false });
     expect(one.mayHaveAlpha).toBe(true);
     expect(sniffImage(bytes(...head, frame, frame, [0x3b])).animated).toBe(true);
+  });
+
+  it('大 GIF 在首帧跨越 512 KiB 后继续辨认第二帧，不把数据中的逗号误认作帧标记', async () => {
+    const header = bytes('GIF89a', [10, 0, 20, 0, 0, 0, 0]);
+    const frame = bytes([0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2]);
+    const block = new Uint8Array(256).fill(0x2c);
+    block[0] = 255;
+    const first = new Blob([
+      header as BlobPart,
+      frame as BlobPart,
+      ...Array(2400).fill(block),
+      new Uint8Array([0]),
+    ]);
+    const end = new Uint8Array([0x3b]);
+    expect((await sniffImageFile(new Blob([first, end]))).animated).toBe(false);
+    const multi = new Blob([first, frame as BlobPart, new Uint8Array([0]), end]);
+    expect(await sniffImageFile(multi)).toMatchObject({ animated: true, width: 10, height: 20 });
+  });
+
+  it('PNG 跳过大段元数据，仍能识别跨 64 KiB 边界的透明色和 APNG', async () => {
+    for (const size of [65483, 720000]) {
+      const head = bytes(sig, ...ihdr(2), u32(size), 'iCCP');
+      const tail = bytes(...pngChunk('tRNS', [0, 0]), ...pngChunk('acTL', [...u32(2), ...u32(0)]));
+      const file = new Blob([head as BlobPart, new Uint8Array(size + 4), tail as BlobPart]);
+      expect(await sniffImageFile(file)).toMatchObject({
+        animated: true,
+        width: 640,
+        height: 480,
+        mayHaveAlpha: true,
+      });
+    }
   });
 
   it('WebP：VP8、VP8L、VP8X 三种头', () => {

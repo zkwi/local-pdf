@@ -1,5 +1,4 @@
 import type { ProcessInput, ProcessResult } from '../core/image/compress.ts';
-import type { ImageJobOptions } from '../core/image/plan.ts';
 import type {
   ImageFailure,
   ImageWorkerRequest,
@@ -38,12 +37,7 @@ export class BitmapTransferError extends Error {
   }
 }
 
-export interface ImageJobInput {
-  readonly file?: Blob;
-  readonly bitmap?: ImageBitmap;
-  readonly options: ImageJobOptions;
-  readonly maxPixels: number;
-  readonly rasterized?: ProcessInput['rasterized'];
+export interface ImageJobInput extends ProcessInput {
   /** 这张大概要处理多少像素，用来控制同时处理的总量；不知道就按单张上限算 */
   readonly pixels?: number;
 }

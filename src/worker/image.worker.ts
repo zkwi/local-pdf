@@ -23,13 +23,7 @@ self.onmessage = async (event: MessageEvent<ImageWorkerRequest>): Promise<void> 
   const request = event.data;
   if (request.type !== 'process') return;
   try {
-    const result = await processImage({
-      file: request.file,
-      bitmap: request.bitmap,
-      options: request.options,
-      maxPixels: request.maxPixels,
-      rasterized: request.rasterized,
-    });
+    const result = await processImage(request);
     post({ type: 'done', id: request.id, result });
   } catch (error) {
     post({

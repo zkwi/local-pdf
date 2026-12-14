@@ -18,7 +18,7 @@ import {
 import type { DrawPlan, EncodeFormat, ImageJobOptions } from './plan.ts';
 import { encodePng, encodePreparedPng, preparePngInput, setPngDpi } from './png.ts';
 import type { PngEncodeOptions, PreparedPng } from './png.ts';
-import { displaySize, sniffImage } from './sniff.ts';
+import { displaySize, sniffImageFile } from './sniff.ts';
 import type { ImageHeader, SourceFormat } from './sniff.ts';
 
 /**
@@ -58,6 +58,8 @@ export interface ImageNote {
 
 export interface ProcessInput {
   readonly file?: Blob;
+  /** 已在列表中读过的同一份原始文件头，重做时直接复用。 */
+  readonly header?: ImageHeader;
   /**
    * 主线程光栅化（SVG）或 <img> 兜底解码零拷贝移交的 ImageBitmap；
    * 提供时跳过文件头嗅探与 Worker 侧解码，直接进入 render()，并在结束/异常/取消时自动 close()。
@@ -91,21 +93,6 @@ interface Encoded {
   readonly size: number;
   /** PNG 减色后的颜色数；没减色为 0 */
   readonly reducedTo: number;
-}
-
-/** 先读 64 KB 识别文件头；仅 JPEG 缺 SOF 或未见第二帧的 GIF 再扩到 512 KB */
-const SNIFF_HEAD_BYTES = 64 * 1024;
-const SNIFF_WIDE_BYTES = 512 * 1024;
-
-async function sniffFile(file: Blob): Promise<ImageHeader> {
-  const head = new Uint8Array(await file.slice(0, SNIFF_HEAD_BYTES).arrayBuffer());
-  const header = sniffImage(head);
-  const needsMore =
-    file.size > head.byteLength &&
-    ((header.format === 'jpeg' && (header.width === undefined || header.height === undefined)) ||
-      (header.format === 'gif' && !header.animated));
-  if (!needsMore) return header;
-  return sniffImage(new Uint8Array(await file.slice(0, SNIFF_WIDE_BYTES).arrayBuffer()));
 }
 
 /**
@@ -171,7 +158,7 @@ export async function processImage(
       mayHaveAlpha = true;
     } else {
       if (file === undefined) throw new ImageError('decode', 'missing image input');
-      const header = await sniffFile(file);
+      const header = input.header ?? (await sniffImageFile(file));
       sourceFormat = input.rasterized?.format ?? header.format;
       if (header.animated) throw new ImageError('animated');
       if (header.format === 'svg') throw new ImageError('svg');

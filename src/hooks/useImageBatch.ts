@@ -3,7 +3,7 @@ import type { ImageNote, ProcessResult } from '../core/image/compress.ts';
 import { canvasToTransferSource, decodeWithImage } from '../core/image/dom-decode.ts';
 import { limitPlan, outputName, planResize } from '../core/image/plan.ts';
 import type { EncodeFormat, ImageJobOptions } from '../core/image/plan.ts';
-import { displaySize, sniffImage } from '../core/image/sniff.ts';
+import { displaySize, sniffImageFile } from '../core/image/sniff.ts';
 import type { ImageHeader } from '../core/image/sniff.ts';
 import { renderSvg, svgIntrinsicSize } from '../core/image/svg.ts';
 import { relativePathOf } from '../ui/files.ts';
@@ -58,29 +58,12 @@ export const isSvgItem = (item: ImageItem): boolean =>
 const AUTO_START_MS = 300;
 /** 嗅探结果合并刷新间隔：拖入几百张图时把 N 次全列表重渲染合并为几次 */
 const SNIFF_FLUSH_MS = 50;
-const SNIFF_INITIAL_BYTES = 64 * 1024;
-const SNIFF_EXPANDED_BYTES = 512 * 1024;
-
 let seq = 0;
 
 const revoke = (item: ImageItem): void => {
   URL.revokeObjectURL(item.url);
   if (item.result !== undefined) URL.revokeObjectURL(item.result.url);
 };
-
-/** 优先只读前 64 KB；仅当 JPEG 头部 EXIF/ICC 很大缺 SOF、或 GIF 前 64 KB 还没见到第二帧时扩到 512 KB */
-async function sniffFileHeader(file: File): Promise<ImageHeader> {
-  const first = await file.slice(0, SNIFF_INITIAL_BYTES).arrayBuffer();
-  const header = sniffImage(new Uint8Array(first));
-  const needsMore =
-    (header.format === 'jpeg' && (header.width === undefined || header.height === undefined)) ||
-    (header.format === 'gif' && !header.animated);
-  if (needsMore && file.size > SNIFF_INITIAL_BYTES) {
-    const expanded = await file.slice(0, SNIFF_EXPANDED_BYTES).arrayBuffer();
-    return sniffImage(new Uint8Array(expanded));
-  }
-  return header;
-}
 
 function applyHeader(item: ImageItem, header: ImageHeader): ImageItem {
   const shown = displaySize(header);
@@ -163,7 +146,7 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
     if (cached !== undefined) return cached;
     const existing = sniffInflight.current.get(id);
     if (existing !== undefined) return existing;
-    const promise = sniffFileHeader(file)
+    const promise = sniffImageFile(file)
       .then((header) => {
         sniffCache.current.set(id, header);
         return header;
@@ -330,7 +313,7 @@ export function useImageBatch({ prefix, job, maxPixels, lanes }: Options) {
       const pixels = width !== undefined && height !== undefined ? width * height : undefined;
       try {
         const result = await processInWorker(
-          { file: item.file, options, maxPixels, pixels },
+          { file: item.file, header: header ?? undefined, options, maxPixels, pixels },
           signal,
         );
         return { result, header };
