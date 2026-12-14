@@ -5,12 +5,20 @@
  */
 
 const SEPARATOR = /[,，、;；\s]+/;
-const TOKEN = /^(\d+)?([-–—~])?(\d+)?$/;
+const TOKEN = /^(\d+)?(?:([-–—~～－])(\d+)?)?$/;
+
+/** 先合并数字之间的范围符，避免把「2- 4」误解为从第 2 页一直导出到末页。 */
+function rangeTokens(text: string): string[] {
+  return text
+    .replace(/(\d)\s*([-–—~～－])\s*(?=\d)/g, '$1$2')
+    .split(SEPARATOR)
+    .filter(Boolean);
+}
 
 /** 只检查写法，不展开页码；输入框尚不知道文档页数。 */
 export function isPageRangeValid(text: string): boolean {
   if (text.trim() === '') return true;
-  const tokens = text.trim().split(SEPARATOR).filter(Boolean);
+  const tokens = rangeTokens(text);
   return (
     tokens.length > 0 &&
     tokens.every((token) => {
@@ -33,8 +41,7 @@ export function parsePageRange(text: string, total: number): number[] | null {
   if (trimmed === '') return [];
   if (!isPageRangeValid(text) || !Number.isSafeInteger(total) || total < 1) return null;
   const picked = new Set<number>();
-  for (const token of trimmed.split(SEPARATOR)) {
-    if (token === '') continue;
+  for (const token of rangeTokens(trimmed)) {
     const match = TOKEN.exec(token);
     if (match === null) return null;
     const [, first, dash, second] = match;

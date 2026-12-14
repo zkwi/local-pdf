@@ -74,8 +74,36 @@ li.task-list-item input { margin: 0 0.5em 0 -1.6em; vertical-align: 0.05em; widt
 `;
 }
 
-/** Markdown 相对路径引用的图片：按文件名从一起拖进来的文件里找 */
+/** 用户选择的本地图片。只在这个集合内匹配，不根据文档里的路径读取文件。 */
 export type AssetMap = ReadonlyMap<string, Blob>;
+
+/** 先找相对于 .md 的路径。单独选图没有目录信息，文件名唯一时仍能配上。 */
+export function markdownImageLookup(assets: AssetMap, documentPath: string) {
+  const folder = documentPath.slice(0, documentPath.lastIndexOf('/') + 1);
+  const byName = new Map<string, Blob | null>();
+  for (const [path, blob] of assets) {
+    if (folder && path.includes('/')) continue;
+    const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+    byName.set(name, byName.has(name) ? null : blob);
+  }
+  return (src: string): Blob | undefined => {
+    let ref = src.split(/[?#]/, 1)[0];
+    try {
+      ref = decodeURIComponent(ref);
+    } catch {
+      /* 文件名里的独立 % 按原样匹配 */
+    }
+    if (!ref) return undefined;
+    const parts: string[] = [];
+    for (const part of (folder + ref).split(/[\\/]/)) {
+      if (part === '..') parts.pop();
+      else if (part && part !== '.') parts.push(part);
+    }
+    const path = parts.join('/');
+    const name = parts.at(-1) ?? '';
+    return assets.get(path) ?? assets.get(name) ?? byName.get(name.toLowerCase()) ?? undefined;
+  };
+}
 
 function readAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -92,6 +120,7 @@ export async function prepareMarkdown(
   assets: AssetMap,
   options: MarkdownPdfOptions,
   signal?: AbortSignal,
+  documentPath = '',
 ): Promise<Section[]> {
   const style = doc.createElement('style');
   style.textContent = markdownCss((options.fontSize * 96) / 72);
@@ -128,6 +157,7 @@ export async function prepareMarkdown(
       el.parentElement?.classList.add('task-list-item');
     }
   }
+  const findImage = markdownImageLookup(assets, documentPath);
   for (const img of template.content.querySelectorAll('img')) {
     signal?.throwIfAborted();
     const src = img.getAttribute('src') ?? '';
@@ -137,13 +167,7 @@ export async function prepareMarkdown(
       blocked++;
       continue;
     }
-    let name = src.split(/[\\/]/).pop() ?? '';
-    try {
-      name = decodeURIComponent(name);
-    } catch {
-      /* 文件名里的独立 % 按原样匹配 */
-    }
-    const blob = assets.get(name) ?? assets.get(name.toLowerCase());
+    const blob = findImage(src);
     if (blob !== undefined) {
       const data = await readAsDataUrl(blob);
       if (isLocalImageSource(data)) img.src = data;

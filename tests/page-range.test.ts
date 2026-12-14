@@ -16,6 +16,15 @@ describe('页码范围', () => {
     expect(parsePageRange('   ', 10)).toEqual([]);
   });
 
+  it('范围符旁的空白不把闭区间变成两个选项，兼容中文全角符号', () => {
+    for (const range of ['2- 4', '2 -4', '2 - 4', '2 – 4', '2～4', '2 － 4']) {
+      expect(isPageRangeValid(range), range).toBe(true);
+      expect(parsePageRange(range, 8), range).toEqual([1, 2, 3]);
+    }
+    expect(parsePageRange('-2, 4 - 5 7-', 8)).toEqual([0, 1, 3, 4, 6, 7]);
+    expect(parsePageRange('1 - 2 - 3', 8)).toBeNull();
+  });
+
   it('单页、区间、开区间；逗号、顿号、空格都能分隔；区间写反了也认', () => {
     expect(parsePageRange('1-3, 5、8-', 10)).toEqual([0, 1, 2, 4, 7, 8, 9]);
     expect(parsePageRange('-2 4', 10)).toEqual([0, 1, 3]);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { replaceUnsupportedCharacters, encodeUcs2 } from '../src/core/pdfgen/fonts.ts';
+import { markdownImageLookup } from '../src/core/pdfgen/markdown.ts';
 import {
   isLocalImageSource,
   unsupportedImageFormat,
@@ -7,6 +8,30 @@ import {
 } from '../src/core/pdfgen/resources.ts';
 
 describe('文档排版的资源边界', () => {
+  it('Markdown 按文档路径找图，同名时不借用其他章节的图', () => {
+    const a = new Blob(['first']);
+    const b = new Blob(['second']);
+    const assets = new Map([
+      ['book/a/fig 1.png', a],
+      ['book/b/fig 1.png', b],
+      ['book/b/only.png', b],
+    ]);
+    const find = markdownImageLookup(assets, 'book/a/intro.md');
+    expect(find('./fig%201.png?v=2#part')).toBe(a);
+    expect(find('../b/fig%201.png')).toBe(b);
+    expect(find('..\\b\\fig 1.png')).toBe(b);
+    expect(find('only.png')).toBeUndefined();
+    expect(markdownImageLookup(assets, '')('fig%201.png')).toBeUndefined();
+    expect(markdownImageLookup(assets, '')('only.png')).toBe(b);
+  });
+
+  it('单独添加的图片可以按文件名匹配，保留百分号和转义的井号', () => {
+    const image = new Blob(['image']);
+    const find = markdownImageLookup(new Map([['图 1#50%.PNG', image]]), 'notes/readme.md');
+    expect(find('img/%E5%9B%BE%201%2350%25.png?cache=1')).toBe(image);
+    expect(find('img/plain.jpg')).toBeUndefined();
+  });
+
   it('只允许本地图片，拒绝网络、相对地址和主动内容', () => {
     for (const src of [
       'data:image/png;base64,AA==',

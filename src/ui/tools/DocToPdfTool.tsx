@@ -9,6 +9,7 @@ import type { Locale, MessageKey } from '../../i18n/index.tsx';
 import { DocJobCard } from '../DocJobCard.tsx';
 import { CJK_CHOICES, DocOptionsPanel, isDocOptionsDefault } from '../DocOptionsPanel.tsx';
 import { DropZone } from '../DropZone.tsx';
+import { relativePathOf } from '../files.ts';
 import { PanelMore } from '../PanelMore.tsx';
 import { useStored } from '../persist.ts';
 import { useFileSink, useShell } from '../shell.tsx';
@@ -88,7 +89,7 @@ export const DocToPdfTool = memo(function DocToPdfTool({
   const setCjkChoice = useCallback((choice: CjkChoice) => setCjkStored({ choice }), [setCjkStored]);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [zipping, setZipping] = useState(false);
-  /** Markdown 引用的图片：先拖进来的图片记着，转 .md 时按文件名配上 */
+  /** 保留拖入文件夹的相对路径，避免不同章节的同名插图互相覆盖。 */
   const [assets, setAssets] = useState<Map<string, Blob>>(() => new Map());
   /** 内联编辑器的状态放在这里，"填入示例"从拖放区也能打开它 */
   const [editorOpen, setEditorOpen] = useState(false);
@@ -121,7 +122,7 @@ export const DocToPdfTool = memo(function DocToPdfTool({
         const images = files.filter((f) => !isMarkdownFile(f) && isImageFile(f));
         if (images.length > 0) {
           nextAssets = new Map(assets);
-          for (const image of images) nextAssets.set(image.name, image);
+          for (const image of images) nextAssets.set(relativePathOf(image) || image.name, image);
           setAssets(nextAssets);
           if (docs.length === 0) toast(tn('topdf.assetsAdded', images.length));
         }
@@ -230,7 +231,9 @@ export const DocToPdfTool = memo(function DocToPdfTool({
                   key={job.id}
                   job={job}
                   settingsChanged={
-                    job.status === 'done' && docOptionsDiffer(job.options, currentEffective, source)
+                    job.status === 'done' &&
+                    (docOptionsDiffer(job.options, currentEffective, source) ||
+                      (source === 'markdown' && job.assets !== assets))
                   }
                   onCancel={queue.cancel}
                   onRetry={(id) =>

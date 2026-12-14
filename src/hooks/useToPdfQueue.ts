@@ -3,6 +3,7 @@ import type { CjkFont } from '../core/pdfgen/fonts.ts';
 import type { HtmlPdfStage, Producer } from '../core/pdfgen/html-to-pdf.ts';
 import type { DocMargin } from '../core/pdfgen/markdown.ts';
 import { safeBaseName } from '../core/util/filename.ts';
+import { relativePathOf } from '../ui/files.ts';
 
 export type DocSource = 'word' | 'markdown';
 
@@ -40,7 +41,7 @@ export interface DocJob {
   readonly id: string;
   readonly source: DocSource;
   readonly file: File;
-  /** Markdown 引用的图片，按文件名 */
+  /** Markdown 引用的图片，按相对路径或单选文件名 */
   readonly assets: ReadonlyMap<string, Blob>;
   readonly options: DocPdfOptions;
   readonly status: DocJobStatus;
@@ -74,7 +75,7 @@ async function producerFor(job: DocJob): Promise<Producer> {
   const { markdownToHtml, prepareMarkdown } = await import('../core/pdfgen/markdown.ts');
   return async (doc, signal) => {
     const html = await markdownToHtml(await job.file.text());
-    return prepareMarkdown(doc, html, job.assets, job.options, signal);
+    return prepareMarkdown(doc, html, job.assets, job.options, signal, relativePathOf(job.file));
   };
 }
 
