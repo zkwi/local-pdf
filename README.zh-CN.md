@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://localpdfconverter.com/?lang=zh-CN"><img src="docs/social-card.zh-CN.png" alt="Local PDF" width="720"></a>
+  <a href="https://localpdfconverter.com/zh-CN/"><img src="docs/social-card.zh-CN.png" alt="Local PDF" width="720"></a>
 </p>
 
 <h1 align="center">Local PDF</h1>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://localpdfconverter.com/?lang=zh-CN"><b>在线使用 →</b></a> ·
+  <a href="https://localpdfconverter.com/zh-CN/"><b>在线使用 →</b></a> ·
   <a href="README.md">English</a> ·
   <a href="CHANGELOG.md">更新日志</a>
 </p>
@@ -22,15 +22,15 @@
 </p>
 
 <p align="center">
-  <a href="https://localpdfconverter.com/?lang=zh-CN">PDF 转 Word</a> ·
-  <a href="https://localpdfconverter.com/pdf-to-markdown?lang=zh-CN">PDF 转 Markdown</a> ·
-  <a href="https://localpdfconverter.com/pdf-to-images?lang=zh-CN">PDF 转图片</a> ·
-  <a href="https://localpdfconverter.com/word-to-pdf?lang=zh-CN">Word 转 PDF</a> ·
-  <a href="https://localpdfconverter.com/markdown-to-pdf?lang=zh-CN">Markdown 转 PDF</a> ·
-  <a href="https://localpdfconverter.com/images-to-pdf?lang=zh-CN">图片转 PDF</a> ·
-  <a href="https://localpdfconverter.com/compress-images?lang=zh-CN">图片压缩</a> ·
-  <a href="https://localpdfconverter.com/convert-images?lang=zh-CN">图片格式转换</a> ·
-  <a href="https://localpdfconverter.com/resize-images?lang=zh-CN">调整图片尺寸</a>
+  <a href="https://localpdfconverter.com/zh-CN/">PDF 转 Word</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/pdf-to-markdown">PDF 转 Markdown</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/pdf-to-images">PDF 转图片</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/word-to-pdf">Word 转 PDF</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/markdown-to-pdf">Markdown 转 PDF</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/images-to-pdf">图片转 PDF</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/compress-images">图片压缩</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/convert-images">图片格式转换</a> ·
+  <a href="https://localpdfconverter.com/zh-CN/resize-images">调整图片尺寸</a>
 </p>
 
 ## 为什么选 Local PDF
@@ -42,7 +42,7 @@
 - **反过来也行。** Word、Markdown、图片在同一个页面里转成 PDF：浏览器负责排版，Local PDF 写出文字可选中的小体积矢量 PDF。
 - **图片工具同样不上传。** 照片、截图、整个文件夹都能批量压缩、转格式、改尺寸：PNG 保留透明，压不小就保留原图，结果按原目录打成一个 zip。九个工具各有自己的地址：`/`（PDF 转 Word）、`/pdf-to-markdown`、`/pdf-to-images`、`/word-to-pdf`、`/markdown-to-pdf`、`/images-to-pdf`、`/compress-images`、`/convert-images`、`/resize-images`。
 - **对质量说实话。** 每份文件附一份转换报告：逐页把握度、元素统计、提示，告诉你哪些页面该再看一眼。
-- **免安装、可离线。** 纯静态站，四种界面语言，模型第一次用后就缓存在本地。
+- **免安装。** 支持四种界面语言，浏览器按需下载转换组件，OCR 模型首次使用后缓存在本机。
 
 ![Local PDF 中文界面：PDF 转 Word](docs/screenshot.zh-CN.png)
 
@@ -51,13 +51,13 @@
 | 能力                       | 说明                                                   |
 | -------------------------- | ------------------------------------------------------ |
 | PDF → Word（.docx）        | 段落、标题、列表、有线表格（含只有横线的三线表、合并单元格）、图片 |
-| PDF → Markdown             | 与 Word 来自同一份识别结果；有图片时打成 zip 并附 manifest |
+| PDF → Markdown             | 无插图时直接下载 `.md`，有插图时连同 `assets/` 和 `manifest.json` 一起打包 |
 | PDF → 图片（PNG / JPEG）   | 每页一张图，也可以只转 `1-3, 5, 8-` 这样的页码范围；96 / 150 / 300 DPI 可选；多张打成 zip |
 | Word → PDF                 | .docx 在浏览器里排版后写成矢量 PDF：文字可选中，页眉页脚、自动编号、表格、图片都在；不嵌字体 |
-| Markdown → PDF             | GFM 表格、任务列表、代码块、引用；.md 引用的图片一起拖进来即可，也可以直接粘贴文本 |
+| Markdown → PDF             | 可直接粘贴文本，或拖入含 .md 和插图的文件夹。按相对路径区分同名图片，补图后可重新转换 |
 | 图片 → PDF                 | 拖动缩略图排序、旋转，可选纸张 / 页边距 / 图片质量；JPEG 原文件直接嵌入；支持 SVG |
-| 图片压缩                   | JPG / WebP 调画质，PNG 减色并保留透明；压不小就保留原图；可限制单张大小（如 200 KB） |
-| 图片格式转换               | PNG、JPG、WebP、GIF、BMP、AVIF、SVG 转 JPG / PNG / WebP；PNG / WebP 保留透明，转 JPG 时透明处填所选颜色 |
+| 图片压缩                   | JPG / WebP 调画质，PNG 减色并保留透明。可设目标大小（如 200 KB），实际大小见结果提示 |
+| 图片格式转换               | PNG、JPG、WebP、静态 GIF、BMP、AVIF、SVG 转 JPG / PNG / WebP；PNG / WebP 保留透明，转 JPG 时透明处填所选颜色 |
 | 调整图片尺寸               | 按长边、宽、高或百分比等比缩小，或裁切 / 留边成精确尺寸；可写 DPI |
 | 文件夹与 zip               | 可拖入或选择整个文件夹；拖进来就自动处理；结果单张下载，或打成保留目录结构的 zip |
 | 多栏阅读顺序               | XY-Cut 版面切分，跨栏标题能正确处理                    |
@@ -68,11 +68,12 @@
 | 加密 PDF、批量队列         | 进度、取消、每份文件一份转换报告；「打包下载」把所有结果装进一个 zip |
 | 随手拖、随手用             | 文件拖错了工具页会自动切到对的那个；设置会保留，工具徽标会提示尚未清掉的任务和图片 |
 
+PDF 转 Word、Markdown 和图片最多处理每份文件的前 1000 页，超长文档请先分段。
+
 明确**不做**的：完全没有线的表格（误判代价高于收益）、嵌入字体、可编辑公式、竖排文字（压平并给警告）、文字颜色。
 也不保证 Word 页数与 PDF 一致：每页强制分页，字体替换后溢出的内容会挤到下一页。
 
-图片工具不做：在 Safari 以外读取 HEIC（iPhone 在网页里选照片时一般会自动给 JPG）、输出 AVIF（浏览器没有 AVIF 编码器）、
-压缩动图（GIF / APNG / 动画 WebP 会跳过，不会压成只剩第一帧）。重新编码的图片不带 EXIF，拍摄地点、相机型号等信息会被去掉。
+能否读取 HEIC 取决于浏览器。图片工具不输出 AVIF，会跳过多帧 GIF、APNG 和动画 WebP。重新编码的图片不带 EXIF，拍摄地点、相机型号等信息会被去掉。
 
 原生 PDF 中的复杂矢量图表不能完整重建为 Word 或 Markdown。需要完整保留图表外观时，请使用「PDF 转图片」，可编辑结果仍需对照原文核对。
 
@@ -125,13 +126,17 @@ npm run ocr-models  # 可选：把 OCR 模型下载到 public/ocr-models/ 自托
 产物目录 `dist/`，并绑定自定义域名；Node 22 来自 `.node-version`。`public/_headers` 里有缓存头，
 多线程 OCR 需要的 COOP/COEP 以注释形式放在里面。其他静态托管把 `dist/` 当输出目录即可。
 
-`npm run build` 还会给每个工具页生成一份静态 HTML（`dist/word-to-pdf.html` 等），带各自的标题、描述、canonical
-和 hreflang，由 `scripts/prerender-tools.mjs` 从文案表生成。能把 `/word-to-pdf` 映射到 `word-to-pdf.html` 的托管
-（Cloudflare 默认如此）会把它给爬虫；映射不上的仍回落到 `index.html`，应用照常工作。构建还会把 `index.html`
-复制成 `dist/404.html`，`wrangler.jsonc` 对不存在的地址用真正的 404 状态返回它。
+构建时，Vite 插件 `scripts/prerender-tools.tsx` 使用应用本身的工具清单、文案表和 React 组件生成
+36 份静态 HTML 和 `dist/sitemap.xml`。每页都带有对应的标题、描述、规范地址、语言互链、操作步骤、常见问题和结构化数据。
+英文沿用原路径，简中、繁中、日文分别使用 `/zh-CN/`、`/zh-TW/`、`/ja/`。旧的 `?lang=` 链接仍能打开指定语言。
 
-站点地址在几处 SEO 相关文件里写死了：`index.html` 的 canonical / hreflang / Open Graph、`public/robots.txt`、
-`public/sitemap.xml`、`src/ui/SeoContent.tsx` 和 `scripts/prerender-tools.mjs` 里的 `SITE_URL`。换域名部署时记得一起改。
+静态托管需要支持目录首页和省略扩展名的 HTML 地址。例如 `/ja/` 对应 `ja/index.html`，
+`/ja/word-to-pdf` 对应 `ja/word-to-pdf.html`。Cloudflare 默认支持这两种映射。
+不存在的路径以 HTTP 404 返回带 `noindex` 的 `dist/404.html`，访客仍能使用工具。
+
+换域名时，更新 `package.json` 的 `homepage` 和 `public/robots.txt` 的站点地图地址。
+使用 Workers 时也要更新 `wrangler.jsonc` 中的自定义域名。旧版 `scripts/prerender-tools.mjs` 和手写的
+`public/sitemap.xml` 可从 Git 标签 `v0.9.0` 找回。
 
 ## 隐私
 
@@ -143,7 +148,7 @@ npm run ocr-models  # 可选：把 OCR 模型下载到 public/ocr-models/ 自托
 ## 浏览器支持
 
 Chrome / Edge 94+、Firefox 105+、Safari 16.4+。启动时会探测 Web Worker、WebAssembly（含 SIMD）和 OffscreenCanvas：
-不支持的浏览器整页提示；手机会先看到"建议在电脑上使用"的说明页，可以坚持继续；没有 WASM SIMD 的浏览器关闭 OCR 但仍能转普通 PDF。
+不支持的浏览器会看到整页提示。手机可直接使用，PDF 工具会显示可关闭的内存提示和复制链接按钮。没有 WASM SIMD 时关闭 OCR，仍能转换普通 PDF。
 
 ## 原理
 
@@ -168,7 +173,7 @@ src/
 ├─ worker/          # Web Worker（PDF 转换、图片处理）与消息协议
 ├─ i18n/            # 语言检测与四张文案表
 ├─ ui/ hooks/       # React 界面、能力探测
-scripts/            # 静态资源复制、模型下载
+scripts/            # 静态页面和站点地图生成、静态资源复制、模型下载
 tests/              # 单测 + PDF 夹具
 docs/               # 架构、中间模型、ADR
 ```
@@ -188,7 +193,7 @@ docs/               # 架构、中间模型、ADR
 - `docs/social-card.png`（英文，同时复制为 `public/og.png`）和 `docs/social-card.zh-CN.png` 由 `scripts/make-social-card.py` 生成（同样需要 PyMuPDF）。
 - README 里的截图是预览站 1180×920 的截图，默认英文：
   `playwright screenshot --viewport-size="1180,920" --wait-for-timeout=3000 "http://localhost:4173/?lang=en" docs/screenshot.png`，
-  中文版换成 `?lang=zh-CN` 输出到 `docs/screenshot.zh-CN.png`。
+  中文版使用路径 `/zh-CN/` 输出到 `docs/screenshot.zh-CN.png`。
 
 项目边界和提交约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，夹具分层、浏览器回归和私有样本规则见 [docs/TESTING.md](docs/TESTING.md)。
 

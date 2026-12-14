@@ -74,7 +74,7 @@ OCR 是例外：PaddleOCR.js 的直连模式依赖 `document`，只能用它的 
 在 Worker 里直接抛 `ReferenceError`。所以必须显式传 `useWorkerFetch: true`。
 
 同理，Worker 里没有 `document.baseURI`，静态资源根必须由主线程算好通过消息传进来
-（`assetBase`），不能在 Worker 里推导。
+（`assetBase`），不能在 Worker 里推导。主线程从入口模块地址识别部署根目录，语言目录和工具路径不参与拼接。
 
 第三方包也会踩这个坑：remark 依赖的 `decode-named-character-reference` 的 browser 入口在模块顶层
 `document.createElement('i')`，打进 Worker 就是 `document is not defined`。`vite.config.ts` 里把它
@@ -125,6 +125,10 @@ OCR 是例外：PaddleOCR.js 的直连模式依赖 `document`，只能用它的 
 核心层不产生自然语言：警告是 `{ code, params }`，进度是 `{ key, params }`，Worker 错误是 `{ code, detail }`。
 界面用 `src/i18n/` 里的文案表按当前语言渲染，四种语言由类型强制齐全。见 ADR 007。
 
+Vite 构建时由 `scripts/prerender-tools.tsx` 遍历工具和语言，生成静态 HTML、404 和站点地图。
+页面与构建共用 `src/ui/router.ts` 的路径、`src/ui/seo.ts` 的元数据和同一组导航、说明、问答组件。
+入口在下载主脚本时预加载当前语言包。转换引擎和文件队列仍在浏览器中运行。
+
 ## 置信度与警告
 
 每页输出 `confidence` 和 `warnings`。这不是装饰——PDF 的版式是任意的，
@@ -155,6 +159,8 @@ OCR 是例外：PaddleOCR.js 的直连模式依赖 `document`，只能用它的 
   → 判断透明 → 定输出格式 → 必要时铺底色 → 编码（可按目标大小二分画质、再缩尺寸） → 不变大保护
 ```
 
+- **动图识别。** `sniffImageFile` 先读 64 KiB。GIF 沿数据子块继续读到第二帧或结尾，PNG 按块长跳过元数据。
+  主线程将已解析的文件头交给图片 Worker，避免重复读取。
 - **PNG 自己编码。** 画布的 `convertToBlob('image/png')` 为速度压得很松，优化过的截图重存一遍会大 80% 以上。
   `png.ts` 按内容选颜色类型（灰度、1～8 位调色板、RGB、RGBA），逐行选滤波器，用 fflate 最高级别压缩；
   `quantize.ts` 在 RGB 5 位 + 不透明度 4 位的桶上做中位切分和 k-means，再带抖动映射回像素，相当于浏览器里的 pngquant。

@@ -5,6 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); version
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-14
+
+### Changed
+
+- All nine tools now have static pages in English, Simplified Chinese, Traditional Chinese and Japanese.
+  The build generates 36 canonical URLs, reciprocal language links and a sitemap from the tool registry.
+  Each page includes its own instructions, FAQs, metadata and structured data. Existing `?lang=` links still work.
+- The current language bundle loads alongside the main script. Phones can open tools directly, with a
+  dismissible memory notice for PDF work. Narrow screens keep the file picker and full navigation labels visible.
+- Markdown to PDF resolves local images relative to each document in a dropped folder. You can supply
+  missing pictures and reconvert without adding the document again.
+
+### Fixed
+
+- PDF page ranges such as `2- 4` and `2 - 4` now select the intended pages. Full-width range separators work too.
+- PDF to Word and Markdown preserve separate lines for consecutive, visually separated numeric labels.
+  Word to PDF respects paragraph-level page breaks, including in DOCX files produced by Local PDF.
+- Image tools check beyond the initial file header for animated GIF and PNG files. A long first frame or
+  a large metadata block no longer causes the remaining frames to be lost during conversion.
+- Switching between PDF and image tools on a phone preserves selected pictures and their download links.
+
 ## [0.9.0] — 2026-12-02
 
 ### Changed

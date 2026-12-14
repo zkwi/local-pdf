@@ -1,6 +1,6 @@
 /**
  * 拖进来的文件夹：浏览器只在 drop 事件里给目录条目，要同步取出来再异步逐层读。
- * 文件在文件夹里的相对路径记在 WeakMap 里，图片工具打包时按原目录结构放；其他工具只当多选了一批文件。
+ * 相对路径记在 WeakMap 里，图片打包保留目录结构，Markdown 转 PDF 按文档相对路径找图。
  */
 
 const relativePaths = new WeakMap<File, string>();
