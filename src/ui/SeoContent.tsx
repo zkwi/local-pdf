@@ -3,11 +3,11 @@ import type { CSSProperties } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
 import { SITE } from '../site.ts';
+import { pageUrl } from './seo.ts';
 import type { Tool, ToolGroup } from './tools.ts';
 
 const FAQ_COUNT = 6;
 const STEP_COUNT = 3;
-const SITE_URL = 'https://localpdfconverter.com/';
 
 type Variant = ToolGroup | 'pdf-to-images';
 
@@ -19,7 +19,7 @@ interface SeoContentProps {
 /**
  * 工具下方给搜索引擎和第一次来的访客看的正文：怎么用、为什么本地、常见问题，
  * 外加 schema.org 的 WebApplication + FAQPage 结构化数据（跟随当前工具与语言）。
- * index.html 及 prerender 生成的各工具静态页有一份英文静态版给不跑 JS 的爬虫。
+ * 四种语言的静态页也复用此组件，保证可见内容和结构化数据一致。
  */
 export const SeoContent = memo(function SeoContent({ tool, description }: SeoContentProps) {
   const { t, locale } = useI18n();
@@ -58,7 +58,7 @@ export const SeoContent = memo(function SeoContent({ tool, description }: SeoCon
         : 'seo.why.body';
 
   const jsonLdHtml = useMemo(() => {
-    const url = tool.slug === '' ? SITE_URL : `${SITE_URL}${tool.slug}`;
+    const url = pageUrl(tool, locale);
     const jsonLd = {
       '@context': 'https://schema.org',
       '@graph': [
@@ -88,7 +88,7 @@ export const SeoContent = memo(function SeoContent({ tool, description }: SeoCon
       ],
     };
     return JSON.stringify(jsonLd).replace(/</g, '\\u003c');
-  }, [description, faq, locale, tool.slug]);
+  }, [description, faq, locale, tool]);
 
   return (
     <div className="content reveal" style={{ '--i': 4 } as CSSProperties}>

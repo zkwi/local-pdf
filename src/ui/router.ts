@@ -1,15 +1,18 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import type { Locale } from '../core/contracts/options.ts';
 import { HOME, TOOLS } from './tools.ts';
 import type { Tool } from './tools.ts';
 
 /**
  * 路径路由，不引入路由库：每个工具一个路径（/word-to-pdf），首页是 PDF 转 Word。
- * 站点根从当前路径与资源基址推出来，托管在子目录下也能用；?lang= 参数在跳转时保留。
+ * 英文沿用原来的地址，其他语言各有一个目录。站点根从资源基址推导，兼容子目录部署。
  */
 
 export interface ParsedRoute {
   readonly tool: Tool;
   readonly root: string;
+  readonly locale?: Locale;
+  readonly unknown?: boolean;
 }
 
 function normalizeRoot(root: string): string {
@@ -38,49 +41,42 @@ export function detectBaseRoot(moduleUrl: string = import.meta.url): string {
   return '/';
 }
 
-export function parsePath(pathname: string, baseRoot = '/'): ParsedRoute {
-  const fallbackRoot = normalizeRoot(baseRoot);
-  const cleaned = pathname.replace(/\/{2,}/g, '/');
-  const trimmed = cleaned.replace(/\/+$/, '');
-  if (trimmed === '') return { tool: HOME, root: fallbackRoot };
+/** 正式运行时传入模块所在根目录，避免 /bad/word-to-pdf 把未知目录带进所有导航链接。 */
+export function parsePath(pathname: string, baseRoot?: string): ParsedRoute {
+  const root = normalizeRoot(baseRoot ?? '/');
+  const clean = pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+  if (!clean || clean === root.slice(0, -1)) return { tool: HOME, root };
 
-  const slash = trimmed.lastIndexOf('/');
-  const segment = trimmed.slice(slash + 1);
-  const dir = normalizeRoot(trimmed.slice(0, slash + 1));
-  const slug = segment.replace(/\.html$/i, '');
+  const parts = clean.split('/');
+  const last = parts.at(-1)!.replace(/\.html$/i, '');
+  const tool = TOOLS.find((t) => t.slug === last);
+  const index = /\/index\.html$/i.test(clean);
+  if (tool || index) parts.pop();
 
-  const tool = TOOLS.find((t) => t.slug !== '' && t.slug === slug);
-  if (tool !== undefined) return { tool, root: dir };
-
-  if (segment.toLowerCase() === 'index.html') return { tool: HOME, root: dir };
-
-  if (
-    fallbackRoot !== '/' &&
-    (cleaned === fallbackRoot.slice(0, -1) || cleaned.startsWith(fallbackRoot))
-  ) {
-    return { tool: HOME, root: fallbackRoot };
+  const prefix =
+    baseRoot !== undefined && normalizeRoot(parts.join('/')) === root ? undefined : parts.at(-1);
+  const locale = prefix === 'zh-CN' || prefix === 'zh-TW' || prefix === 'ja' ? prefix : undefined;
+  if (locale) parts.pop();
+  const dir = normalizeRoot(parts.join('/'));
+  const known = tool || index || locale;
+  if (!known || (baseRoot !== undefined && dir !== root)) {
+    return { tool: HOME, root, unknown: true };
   }
-
-  return { tool: HOME, root: '/' };
+  return { tool: tool ?? HOME, root: dir, ...(locale ? { locale } : {}) };
 }
 
-export function formatToolHref(tool: Tool, pathname: string, search = '', baseRoot = '/'): string {
-  const { root } = parsePath(pathname, baseRoot);
-  const path = root + tool.slug;
-  const lang = new URLSearchParams(search).get('lang');
-  if (lang === null) return path;
-  const params = new URLSearchParams();
-  params.set('lang', lang);
-  return `${path}?${params.toString()}`;
+export function toolPath(tool: Tool, locale: Locale, root = '/'): string {
+  return root + (locale === 'en' ? '' : locale + '/') + tool.slug;
 }
 
-export function toolPath(tool: Tool): string {
-  const { root } = parsePath(location.pathname, detectBaseRoot());
-  return root + tool.slug;
-}
-
-export function toolHref(tool: Tool): string {
-  return formatToolHref(tool, location.pathname, location.search, detectBaseRoot());
+/** 旧版 ?lang= 链接也能打开。只规范化已知页面，保留其他查询参数、锚点及自托管前缀。 */
+export function replaceLocalePath(locale: Locale): void {
+  const url = new URL(location.href);
+  const route = parsePath(url.pathname, detectBaseRoot());
+  if (route.unknown) return;
+  url.pathname = toolPath(route.tool, locale, route.root);
+  url.searchParams.delete('lang');
+  history.replaceState({ ...history.state, locale }, '', url);
 }
 
 const listeners = new Set<() => void>();
@@ -94,19 +90,23 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-function snapshot(): Tool {
-  return parsePath(location.pathname, detectBaseRoot()).tool;
+function snapshot(): Tool | null {
+  const route = parsePath(location.pathname, detectBaseRoot());
+  return route.unknown ? null : route.tool;
 }
 
-export function useTool(): [Tool, (tool: Tool) => void] {
+export function useTool(locale: Locale): [Tool, (tool: Tool) => void, boolean] {
   const tool = useSyncExternalStore(subscribe, snapshot, () => HOME);
-  const navigate = useCallback((next: Tool) => {
-    const href = toolHref(next);
-    const targetPath = new URL(href, location.href).pathname;
-    if (next.id === snapshot().id && location.pathname === targetPath) return;
-    history.pushState(null, '', href);
-    for (const listener of listeners) listener();
-    window.scrollTo({ top: 0 });
-  }, []);
-  return [tool, navigate];
+  const navigate = useCallback(
+    (next: Tool) => {
+      const href = toolPath(next, locale, detectBaseRoot());
+      const targetPath = new URL(href, location.href).pathname;
+      if (next.id === snapshot()?.id && location.pathname === targetPath) return;
+      history.pushState({ locale }, '', href);
+      for (const listener of listeners) listener();
+      window.scrollTo({ top: 0 });
+    },
+    [locale],
+  );
+  return [tool ?? HOME, navigate, tool === null];
 }

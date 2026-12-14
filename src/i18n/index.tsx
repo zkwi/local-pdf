@@ -15,6 +15,7 @@ import type {
   ConversionStage,
   MessageParams,
 } from '../core/contracts/report.ts';
+import { detectBaseRoot, parsePath, replaceLocalePath } from '../ui/router.ts';
 import type { WorkerError } from '../worker/protocol.ts';
 import type { MessageKey, Messages } from './messages/zh-CN.ts';
 
@@ -58,7 +59,6 @@ export function loadLocale(locale: Locale): Promise<Messages> {
 }
 
 const STORAGE_KEY = 'local-pdf.locale';
-/** 每种语言有自己的 URL（?lang=），搜索引擎才能分别收录；hreflang 在 index.html 里 */
 const LANG_PARAM = 'lang';
 
 function isLocale(value: string | null): value is Locale {
@@ -67,7 +67,10 @@ function isLocale(value: string | null): value is Locale {
 
 function localeFromUrl(): Locale | null {
   const value = new URLSearchParams(location.search).get(LANG_PARAM);
-  return isLocale(value) ? value : null;
+  if (isLocale(value)) return value;
+  const route = parsePath(location.pathname, detectBaseRoot());
+  if (route.locale) return route.locale;
+  return isLocale(history.state?.locale) ? history.state.locale : null;
 }
 
 function matchLocale(tag: string): Locale | null {
@@ -104,7 +107,7 @@ function localeFromTimeZone(): Locale | null {
   }
 }
 
-/** 优先级：URL 参数 → 上次的选择 → 浏览器语言 → 时区 → 英文 */
+/** 优先级：旧链接参数 → 语言路径或历史记录 → 上次的选择 → 浏览器语言 → 时区 → 英文 */
 export function detectLocale(): Locale {
   const fromUrl = localeFromUrl();
   if (fromUrl !== null) return fromUrl;
@@ -174,10 +177,7 @@ function commitLocale(next: Locale): void {
   } catch {
     /* ignore */
   }
-  // 把语言写进 URL：分享出去的链接带着语言，搜索引擎也按语言分别收录
-  const url = new URL(location.href);
-  url.searchParams.set(LANG_PARAM, next);
-  history.replaceState(null, '', url);
+  replaceLocalePath(next);
 }
 
 export function I18nProvider({ children, initialLocale, initialMessages }: I18nProviderProps) {
@@ -214,22 +214,28 @@ export function I18nProvider({ children, initialLocale, initialMessages }: I18nP
     };
   }, [state.locale, state.messages]);
 
-  const setLocale = useCallback((next: Locale) => {
-    const cached = cache.get(next);
+  const changeLocale = useCallback((next: Locale, remember: boolean) => {
     const req = ++requestSeq.current;
-    if (cached !== undefined) {
-      commitLocale(next);
-      setState({ locale: next, messages: cached });
-      return;
-    }
-    void loadLocale(next)
-      .then((messages) => {
-        if (requestSeq.current !== req) return;
-        commitLocale(next);
-        setState({ locale: next, messages });
-      })
-      .catch(() => undefined);
+    const apply = (messages: Messages): void => {
+      if (requestSeq.current !== req) return;
+      if (remember) commitLocale(next);
+      setState({ locale: next, messages });
+    };
+    const cached = cache.get(next);
+    if (cached) apply(cached);
+    else
+      void loadLocale(next)
+        .then(apply)
+        .catch(() => undefined);
   }, []);
+  const setLocale = useCallback((next: Locale) => changeLocale(next, true), [changeLocale]);
+
+  // 前进/后退也要恢复相应语言，不覆盖用户保存的偏好，或给历史再写入一个地址。
+  useEffect(() => {
+    const onPop = (): void => changeLocale(detectLocale(), false);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [changeLocale]);
 
   const { locale, messages } = state;
   const value = useMemo<I18n>(() => {

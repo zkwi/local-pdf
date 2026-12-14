@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ConvertOptions, OutputFormat } from '../core/contracts/options.ts';
 import type { ConversionProgress, ConversionReport, OutputKind } from '../core/contracts/report.ts';
+import { detectBaseRoot } from '../ui/router.ts';
 import { pushSample } from '../ui/eta.ts';
 import type { PageSample } from '../ui/eta.ts';
 import type { WorkerError, WorkerRequest, WorkerResponse } from '../worker/protocol.ts';
@@ -54,11 +55,6 @@ const CANCELLED_PROGRESS: ConversionProgress = {
   fraction: 0,
   key: 'cancelled',
 };
-
-function assetBase(): string {
-  const base = new URL(import.meta.env.BASE_URL, location.href).href;
-  return base.endsWith('/') ? base : `${base}/`;
-}
 
 let seq = 0;
 const nextId = (): string => `job-${Date.now().toString(36)}-${seq++}`;
@@ -264,7 +260,7 @@ export function useConversionQueue() {
           buffer,
           fileName: task.file.name,
           options: task.options,
-          assetBase: assetBase(),
+          assetBase: new URL(detectBaseRoot(), location.origin).href,
         };
         targetWorker.postMessage(request, [buffer]);
       })

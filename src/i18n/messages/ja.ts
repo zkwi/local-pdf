@@ -2,6 +2,8 @@ import type { Messages } from './zh-CN.ts';
 
 export const ja: Messages = {
   'app.title': 'Local PDF',
+  'app.loading': 'ツールを読み込んでいます。時間がかかる場合は再読み込みしてください。',
+  'app.noScript': 'ファイルを変換するには JavaScript を有効にして再読み込みしてください。',
   'app.tagline': 'PDF は端末から出ません。変換はすべてブラウザ内で行われ、アップロードはしません。',
   'app.badgeLocal': 'ローカル変換',
   'app.badgeLocalTitle': 'アップロード機能はありません。オフラインでも使えます',
@@ -406,12 +408,9 @@ export const ja: Messages = {
   'compat.unsupported.title': 'このブラウザでは動作しません',
   'compat.unsupported.body':
     '変換には Web Worker、WebAssembly、OffscreenCanvas が必要ですが、このブラウザはいずれかに対応していません。最新の Chrome、Edge、Firefox、または Safari（16.4 以降）をお使いください。',
-  'compat.mobile.title': 'パソコンでの利用をおすすめします',
-  'compat.mobile.body':
-    'スマートフォンのブラウザはメモリと WebAssembly の制約が大きく、大きなファイルやスキャン文書の変換は失敗したり、システムに中断されたりしがちです。このリンクをパソコンで開くと快適に使えます。',
   'compat.mobile.copy': 'このページのリンクをコピー',
   'compat.mobile.copied': 'コピーしました',
-  'compat.mobile.continue': 'それでもこの端末で試す（小さなファイルのみ推奨）',
+  'compat.mobile.dismiss': 'メモリの注意を閉じる',
   'compat.lowMemory':
     'この端末はメモリが少ないため、大きなファイルは失敗することがあります。1 ファイルずつ変換してください。',
 
@@ -489,7 +488,7 @@ export const ja: Messages = {
   'drop.folder': 'フォルダーを選択',
   'drop.folder.long': 'フォルダーごと選ぶこともできます',
   'compat.mobile.banner':
-    'スマートフォンのブラウザはメモリが少なく、大きなファイルやスキャンの変換に失敗することがあります。できればパソコンでご利用ください。',
+    '大きなファイルやスキャン文書は、メモリに余裕のあるパソコンでの変換をおすすめします。',
   'compose.itemFailed':
     '{index} 枚目の画像（{name}）を読み込めませんでした。削除するか PNG / JPG に変換してから再試行してください。',
   'img.settings': '処理の設定',

@@ -2,7 +2,7 @@ import { memo } from 'react';
 import type { MouseEvent, ReactElement } from 'react';
 import { useI18n } from '../i18n/index.tsx';
 import type { MessageKey } from '../i18n/index.tsx';
-import { toolHref } from './router.ts';
+import { detectBaseRoot, toolPath } from './router.ts';
 import { TOOLS } from './tools.ts';
 import type { Tool, ToolActivity, ToolGroup, ToolId } from './tools.ts';
 
@@ -36,14 +36,23 @@ export const ToolNav = memo(function ToolNav({
   active,
   activity,
   onSelect,
+  root = detectBaseRoot(),
 }: {
   readonly active: Tool;
-  readonly activity: Readonly<Record<ToolId, ToolActivity>>;
-  readonly onSelect: (tool: Tool) => void;
+  readonly activity?: Readonly<Record<ToolId, ToolActivity>>;
+  readonly onSelect?: (tool: Tool) => void;
+  readonly root?: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const handle = (event: MouseEvent<HTMLAnchorElement>, tool: Tool): void => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    if (
+      !onSelect ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
       return;
     event.preventDefault();
     onSelect(tool);
@@ -60,7 +69,7 @@ export const ToolNav = memo(function ToolNav({
             {TOOLS.filter((tool) => tool.group === group).map((tool) => {
               const on = tool.id === active.id;
               const kind = KIND[tool.id];
-              const state = activity[tool.id];
+              const state = activity?.[tool.id] ?? { count: 0, busy: false };
               const toolTitle = t(`tool.${tool.id}.title` as MessageKey);
               const accessibleTitle =
                 state.count === 0
@@ -72,7 +81,7 @@ export const ToolNav = memo(function ToolNav({
               return (
                 <li key={tool.id}>
                   <a
-                    href={toolHref(tool)}
+                    href={toolPath(tool, locale, root)}
                     className={`toolnav__item${on ? ' toolnav__item--on' : ''}`}
                     aria-current={on ? 'page' : undefined}
                     aria-label={accessibleTitle}

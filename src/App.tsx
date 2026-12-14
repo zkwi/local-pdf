@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { useConversionQueue } from './hooks/useConversionQueue.ts';
 import { useToPdfQueue } from './hooks/useToPdfQueue.ts';
-import { formatToolDocTitle, joinDescription, useI18n } from './i18n/index.tsx';
-import type { Locale, MessageKey } from './i18n/index.tsx';
+import { useI18n } from './i18n/index.tsx';
+import type { MessageKey } from './i18n/index.tsx';
 import { SITE } from './site.ts';
 import { probeCapabilities } from './ui/capabilities.ts';
-import { CompatGate, readMobileAck } from './ui/CompatGate.tsx';
+import { CompatGate, MobileNotice } from './ui/CompatGate.tsx';
 import { Features } from './ui/Features.tsx';
 import { droppedFiles } from './ui/files.ts';
 import { LanguageSelect } from './ui/LanguageSelect.tsx';
 import { Logo } from './ui/Logo.tsx';
-import { toolPath, useTool } from './ui/router.ts';
+import { useTool } from './ui/router.ts';
+import { alternates, LANGUAGES, OG_LOCALE, pageMeta } from './ui/seo.ts';
 import { SeoContent } from './ui/SeoContent.tsx';
 import { ShellContext } from './ui/shell.tsx';
 import type { FileSink, Shell } from './ui/shell.tsx';
@@ -24,16 +24,6 @@ import { ImagesToPdfTool } from './ui/tools/ImagesToPdfTool.tsx';
 import { PdfConvertTool } from './ui/tools/PdfConvertTool.tsx';
 
 const TOAST_MS = 4000;
-
-const OG_LOCALE: Record<Locale, string> = {
-  en: 'en_US',
-  'zh-CN': 'zh_CN',
-  'zh-TW': 'zh_TW',
-  ja: 'ja_JP',
-};
-
-/** 首屏各区块按这个序号错开入场（见 styles.css 的 .reveal） */
-const reveal = (index: number): CSSProperties => ({ '--i': index }) as CSSProperties;
 
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -68,7 +58,7 @@ const IDLE: ToolActivity = { count: 0, busy: false, settled: 0, total: 0 };
 export function App() {
   const { t, locale } = useI18n();
   const caps = useMemo(() => probeCapabilities(), []);
-  const [tool, navigate] = useTool();
+  const [tool, navigate, unknown] = useTool(locale);
   const [visited, setVisited] = useState<ReadonlySet<ToolId>>(() => new Set([tool.id]));
   useEffect(() => {
     setVisited((prev) => (prev.has(tool.id) ? prev : new Set([...prev, tool.id])));
@@ -123,17 +113,13 @@ export function App() {
     [showToast],
   );
 
-  const toolTitle = t(`tool.${tool.id}.title` as MessageKey);
-  /** 标签页标题和 og:title 共用的基础标题 */
-  const baseTitle =
-    tool.id === 'pdf-to-word'
-      ? t('app.docTitle')
-      : formatToolDocTitle(locale, t('tool.docTitle'), toolTitle);
-  /** 当前工具页的完整描述：head meta 与 SeoContent JSON-LD 共用 */
-  const description =
-    tool.id === 'pdf-to-word'
-      ? t('meta.description')
-      : joinDescription(locale, t(`tool.${tool.id}.lede` as MessageKey), t('meta.suffix'));
+  const {
+    title: baseTitle,
+    description,
+    heading: toolTitle,
+    lede,
+    url,
+  } = pageMeta(tool, locale, t);
 
   /**
    * 文件先问当前工具收不收；一个都收不下的话，找能收的工具切过去再交给它。
@@ -266,8 +252,8 @@ export function App() {
     }
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
     if (typeof w.requestIdleCallback === 'function') {
-      w.requestIdleCallback(() => warmUp());
-      return;
+      const handle = w.requestIdleCallback(() => warmUp());
+      return () => window.cancelIdleCallback?.(handle);
     }
     const timer = setTimeout(() => warmUp(), 1500);
     return () => clearTimeout(timer);
@@ -378,29 +364,32 @@ export function App() {
 
   // 统一同步当前工具和语言的 canonical、hreflang、description、og:locale 和 Open Graph
   useEffect(() => {
-    const page = new URL(toolPath(tool), location.origin);
-    const canonical = new URL(page);
-    if (new URLSearchParams(location.search).get('lang') === locale) {
-      canonical.searchParams.set('lang', locale);
-    }
     const head = document.head;
+    // 404 的首页也可直接使用工具，站内导航到有效地址后移除静态页的 noindex。
+    const noindex = head.querySelector('meta[name="robots"][content="noindex"]');
+    if (unknown && !noindex) {
+      const tag = document.createElement('meta');
+      tag.name = 'robots';
+      tag.content = 'noindex';
+      head.append(tag);
+    } else if (!unknown) noindex?.remove();
     const set = (selector: string, attribute: string, value: string): void => {
       head.querySelector(selector)?.setAttribute(attribute, value);
     };
-    set('link[rel="canonical"]', 'href', canonical.href);
+    set('link[rel="canonical"]', 'href', url);
     set('meta[name="description"]', 'content', description);
     set('meta[property="og:title"]', 'content', baseTitle);
     set('meta[property="og:description"]', 'content', description);
-    set('meta[property="og:url"]', 'content', canonical.href);
+    set('meta[property="og:url"]', 'content', url);
     set('meta[property="og:locale"]', 'content', OG_LOCALE[locale]);
-    // hreflang：路径换成当前工具，各语言保留自己的 ?lang=
-    for (const link of head.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]')) {
-      const lang = new URL(link.href).searchParams.get('lang');
-      const url = new URL(page);
-      if (lang !== null) url.searchParams.set('lang', lang);
-      link.href = url.href;
+    for (const item of alternates(tool)) {
+      set(`link[rel="alternate"][hreflang="${item.lang}"]`, 'href', item.url);
     }
-  }, [baseTitle, description, locale, tool]);
+    const otherLocales = LANGUAGES.filter((lang) => lang !== locale);
+    head.querySelectorAll('meta[property="og:locale:alternate"]').forEach((tag, index) => {
+      tag.setAttribute('content', OG_LOCALE[otherLocales[index]]);
+    });
+  }, [baseTitle, description, locale, tool, unknown, url]);
 
   useEffect(() => {
     if (!busy) return;
@@ -412,13 +401,13 @@ export function App() {
   }, [busy]);
 
   return (
-    <CompatGate caps={caps} bypassMobile={tool.group === 'image'}>
+    <CompatGate caps={caps}>
       <ShellContext.Provider value={shell}>
         <div className="app" data-dragging={dragging || undefined}>
           <a className="skip-link" href="#main">
             {t('app.skip')}
           </a>
-          <header className="masthead reveal" style={reveal(0)}>
+          <header className="masthead">
             <div className="masthead__brand">
               <Logo size={36} />
               <span className="masthead__name">{t('app.title')}</span>
@@ -441,26 +430,23 @@ export function App() {
             </div>
           </header>
 
-          <div className="reveal" style={reveal(1)}>
-            <ToolNav active={tool} activity={toolActivity} onSelect={navigate} />
-          </div>
+          <ToolNav active={tool} activity={toolActivity} onSelect={navigate} />
 
           <main className="main" id="main" tabIndex={-1}>
             {!ocrAvailable && tool.group === 'from-pdf' && (
               <p className="banner banner--warn">{t('ocr.unavailable')}</p>
             )}
             {caps.lowMemory && <p className="banner">{t('compat.lowMemory')}</p>}
-            {caps.mobile && tool.group !== 'image' && !readMobileAck() && (
-              <p className="banner">{t('compat.mobile.banner')}</p>
-            )}
 
-            <section className="hero reveal" style={reveal(1)} aria-labelledby="hero-title">
+            <section className="hero" aria-labelledby="hero-title">
               <h1 id="hero-title" className="hero__title" key={`title-${tool.id}`}>
                 {toolTitle}
               </h1>
               <p className="hero__lede" key={`lede-${tool.id}`}>
-                {t(`tool.${tool.id}.lede` as MessageKey)}
+                {lede}
               </p>
+
+              {caps.mobile && tool.group !== 'image' && <MobileNotice key={tool.id + locale} />}
 
               {TOOLS.map((each) => {
                 const active = each.id === tool.id;

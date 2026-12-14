@@ -164,15 +164,10 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
   });
   const replaceStateSpy = vi.fn((_data: unknown, _unused: string, url?: string | URL | null) => {
     if (url !== undefined && url !== null) {
-      const next = new URL(String(url));
-      currentLocation.href = next.href;
-      currentLocation.search = next.search;
+      currentLocation.href = String(url);
     }
   });
-  const currentLocation = {
-    href: 'https://localpdfconverter.com/?lang=en',
-    search: '?lang=en',
-  };
+  const currentLocation = new URL('https://localpdfconverter.com/?lang=en');
   const fakeDocument = { documentElement: { lang: 'en' } };
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown): void => {
@@ -189,9 +184,9 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
     loaderControl.zhTwDeferred = null;
     loaderControl.zhCnDeferred = null;
     currentLocation.href = 'https://localpdfconverter.com/?lang=en';
-    currentLocation.search = '?lang=en';
     fakeDocument.documentElement.lang = 'en';
 
+    vi.stubGlobal('window', new EventTarget());
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => storage.get(k) ?? null,
       setItem: setItemSpy,
@@ -220,6 +215,24 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
     });
     return mounted;
   };
+
+  it('前进后退恢复路径语言及英文历史项，不改写偏好或历史', async () => {
+    const { current, unmount } = await mountProvider();
+    try {
+      storage.set('local-pdf.locale', 'ja');
+      currentLocation.href = 'https://localpdfconverter.com/zh-CN/resize-images';
+      window.dispatchEvent(new Event('popstate'));
+      await vi.waitFor(() => expect(current().locale).toBe('zh-CN'));
+      currentLocation.href = 'https://localpdfconverter.com/word-to-pdf';
+      vi.stubGlobal('history', { state: { locale: 'en' }, replaceState: replaceStateSpy });
+      window.dispatchEvent(new Event('popstate'));
+      expect(current().locale).toBe('en');
+      expect(setItemSpy).not.toHaveBeenCalled();
+      expect(replaceStateSpy).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+    }
+  });
 
   it('离线切换未缓存语言失败时不产生未处理 Promise 拒绝，也不提前改写 localStorage 与 URL', async () => {
     const { current, unmount } = await mountProvider();
@@ -254,7 +267,7 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
       expect(setItemSpy).toHaveBeenCalledTimes(1);
       expect(setItemSpy).toHaveBeenLastCalledWith('local-pdf.locale', 'en');
       expect(replaceStateSpy).toHaveBeenCalledTimes(1);
-      expect(currentLocation.href).toBe('https://localpdfconverter.com/?lang=en');
+      expect(currentLocation.href).toBe('https://localpdfconverter.com/');
 
       // 3) 迟到的 zh-TW 返回后因 requestSeq 过期被忽略，不得覆盖为 zh-TW
       slowTw.resolve({ zhTW: en });
@@ -277,7 +290,7 @@ describe('I18nProvider.setLocale 离线容错与提交时机', () => {
       expect(setItemSpy).toHaveBeenCalledTimes(2);
       expect(setItemSpy).toHaveBeenLastCalledWith('local-pdf.locale', 'zh-CN');
       expect(replaceStateSpy).toHaveBeenCalledTimes(2);
-      expect(currentLocation.href).toBe('https://localpdfconverter.com/?lang=zh-CN');
+      expect(currentLocation.href).toBe('https://localpdfconverter.com/zh-CN/');
       expect(unhandled).toEqual([]);
     } finally {
       unmount();

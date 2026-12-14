@@ -2,6 +2,8 @@ import type { Messages } from './zh-CN.ts';
 
 export const zhTW: Messages = {
   'app.title': 'Local PDF',
+  'app.loading': '工具載入中… 若等候過久，請按此重新載入。',
+  'app.noScript': '請啟用 JavaScript 並重新載入，才能在瀏覽器中轉換檔案。',
   'app.tagline': '你的 PDF 不離開本機：轉換全部在瀏覽器裡完成，不上傳。',
   'app.badgeLocal': '本機轉換',
   'app.badgeLocalTitle': '沒有任何上傳介面，離線也能用',
@@ -375,12 +377,9 @@ export const zhTW: Messages = {
   'compat.unsupported.title': '這個瀏覽器無法執行本工具',
   'compat.unsupported.body':
     '轉換需要 Web Worker、WebAssembly 和 OffscreenCanvas，目前的瀏覽器缺少其中一項。請改用最近版本的 Chrome、Edge、Firefox 或 Safari（16.4 以上）。',
-  'compat.mobile.title': '建議在電腦上使用',
-  'compat.mobile.body':
-    '手機瀏覽器的記憶體和 WebAssembly 支援有限，轉換大檔案或掃描檔時容易失敗或被系統中斷。把連結傳到電腦上開啟，體驗會好很多。',
   'compat.mobile.copy': '複製本頁連結',
   'compat.mobile.copied': '已複製',
-  'compat.mobile.continue': '仍要在手機上試試（僅建議小檔案）',
+  'compat.mobile.dismiss': '關閉手機記憶體提示',
   'compat.lowMemory': '目前裝置記憶體較小，轉換大檔案時可能失敗，建議一次只轉一個檔案。',
 
   'features.label': '為什麼用 Local PDF',
@@ -446,8 +445,7 @@ export const zhTW: Messages = {
     '支援 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可一次選很多張\u00a0· 圖片不會離開這台電腦',
   'drop.folder': '選擇資料夾',
   'drop.folder.long': '也可以選擇整個資料夾',
-  'compat.mobile.banner':
-    '手機瀏覽器記憶體有限，轉換大檔案或掃描檔可能失敗；可以的話建議在電腦上使用。',
+  'compat.mobile.banner': '手機記憶體有限，大型檔案和掃描檔建議用電腦轉換。',
   'compose.itemFailed': '第 {index} 張圖片（{name}）讀不出來，請移除它或換成 PNG / JPG 後重試。',
   'img.settings': '處理設定',
   'img.count.one': '已選 1 張圖片',

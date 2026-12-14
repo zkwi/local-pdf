@@ -1,7 +1,7 @@
 /**
  * 启动时探测运行环境。目的不是精确判断机型，而是：
  * - 缺硬性能力（Worker / WebAssembly / OffscreenCanvas）就别让用户白等；
- * - 手机浏览器内存和 wasm 限制多，先劝去电脑，仍要试的放行；
+ * - 手机浏览器内存和 wasm 限制多，在 PDF 工具旁提示大文件优先用电脑；
  * - 没有 wasm SIMD 的话 ONNX Runtime 起不来，OCR 直接关掉但普通 PDF 照转。
  */
 export interface Capabilities {

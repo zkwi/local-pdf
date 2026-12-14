@@ -40,7 +40,7 @@
     "predev": "npm run assets",
     "dev": "vite",
     "prebuild": "npm run assets",
-    "build": "tsc --noEmit && vite build && node scripts/prerender-tools.mjs",
+    "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",

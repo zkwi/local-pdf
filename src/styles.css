@@ -1577,7 +1577,7 @@ h3 {
   background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
-/* ---------- interstitial（不支持 / 手机提示） ---------- */
+/* ---------- 不支持的浏览器 / 手机内存提示 ---------- */
 
 .interstitial {
   min-height: 100vh;
@@ -1615,25 +1615,22 @@ h3 {
   line-height: 1.65;
 }
 
-.interstitial__url {
-  font-family: var(--mono);
-  font-size: 12.5px;
-  word-break: break-all;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-dim);
+.mobile-notice {
+  position: relative;
+  padding-right: 42px;
+  text-align: left;
+  line-height: 1.5;
 }
 
-.interstitial__hint {
-  color: var(--warn);
-  font-size: 13px !important;
+.mobile-notice .btn--icon {
+  position: absolute;
+  top: 4px;
+  right: 4px;
 }
 
-.interstitial__actions {
-  display: grid;
-  gap: 8px;
+.mobile-notice__url {
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .interstitial__foot {
@@ -1689,11 +1686,31 @@ h3 {
 }
 
 /* JS 未执行时的静态内容（React 挂载后会被整体替换） */
-.prerender {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 32px 20px;
-  line-height: 1.7;
+.prerender :is(.reveal, .features__item, .hero__title, .hero__lede) {
+  animation: none;
+}
+
+.prerender .masthead__actions {
+  font-size: 13px;
+}
+
+.prerender__status {
+  min-height: 300px;
+  display: grid;
+  place-items: center;
+  padding: var(--s-4);
+  text-align: center;
+}
+
+@media (scripting: none) {
+  .prerender__status a {
+    display: none;
+  }
+}
+
+/* 从旧链接或浏览器偏好切换语言时，保留布局，避免短暂显示错误语言的正文。 */
+[data-switching] .prerender :is(.toolnav, .hero__title, .hero__lede, .features, .content, .footer) {
+  visibility: hidden;
 }
 
 /* ---------- 焦点 ---------- */
@@ -1721,7 +1738,7 @@ h3 {
 /* ---------- 动效 ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  /* 首屏从上到下依次浮现：顶栏 → 标题和拖放区 → 卖点 → 设置 → 说明 */
+  /* 顶栏和工具不重复淡入，卖点和说明依次浮现 */
   .reveal {
     animation: reveal 0.7s var(--ease) both;
     animation-delay: calc(var(--i, 0) * 90ms);
@@ -2476,8 +2493,8 @@ h3 {
 
 @keyframes tool-in {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    opacity: 0.8;
+    transform: translateY(2px);
   }
 
   to {

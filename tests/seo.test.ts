@@ -1,13 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { renderSitemap, renderToolPage } from '../scripts/prerender-tools.tsx';
+import { HOME } from '../src/ui/tools.ts';
 import { formatToolDocTitle, joinDescription } from '../src/i18n/index.tsx';
 import { en } from '../src/i18n/messages/en.ts';
 import { ja } from '../src/i18n/messages/ja.ts';
 import { zhCN } from '../src/i18n/messages/zh-CN.ts';
 import { zhTW } from '../src/i18n/messages/zh-TW.ts';
 
-const html = readFileSync(new URL('../index.html', import.meta.url), 'utf-8');
+const template = readFileSync(new URL('../index.html', import.meta.url), 'utf-8');
+const html = renderToolPage(template, HOME, 'en');
 const text = html
+  .replace(/<script[\s\S]*?<\/script>/g, '')
+  .replaceAll('&#x27;', "'")
+  .replaceAll('&amp;', '&')
   .replace(/<!--[\s\S]*?-->/g, '')
   .replace(/<[^>]+>/g, ' ')
   .replace(/\s+/g, ' ');
@@ -32,10 +38,16 @@ describe('index.html 的静态 SEO 内容', () => {
     }
   });
 
-  it('启动脚本里的中文、日文标题和标语与文案表一致', () => {
-    for (const table of [zhCN, zhTW, ja]) {
-      expect(html).toContain(table['app.docTitle']);
-      expect(html).toContain(table['app.tagline']);
+  it('首页四种语言的标题和说明来自文案表', () => {
+    for (const [locale, table] of [
+      ['zh-CN', zhCN],
+      ['zh-TW', zhTW],
+      ['ja', ja],
+      ['en', en],
+    ] as const) {
+      const page = renderToolPage(template, HOME, locale);
+      expect(page).toContain(table['app.docTitle']);
+      expect(page).toContain(table['tool.pdf-to-word.lede']);
     }
   });
 
@@ -90,8 +102,8 @@ describe('index.html 的静态 SEO 内容', () => {
 
 describe('robots 与 sitemap', () => {
   it('sitemap 列出四种语言，robots 指向 sitemap', () => {
-    const sitemap = readFileSync(new URL('../public/sitemap.xml', import.meta.url), 'utf-8');
-    for (const lang of ['en', 'zh-CN', 'zh-TW', 'ja']) expect(sitemap).toContain(`?lang=${lang}`);
+    const sitemap = renderSitemap();
+    expect(sitemap.match(/<loc>/g)).toHaveLength(36);
     const robots = readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf-8');
     expect(robots).toContain('Sitemap: https://localpdfconverter.com/sitemap.xml');
   });

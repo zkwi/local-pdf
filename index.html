@@ -7,167 +7,12 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f3efe7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)" />
-    <meta
-      name="description"
-      content="Local PDF converts PDF to Word, Markdown and images, and Word, Markdown and images to PDF, entirely in your browser. Nothing is uploaded, free and open source, with automatic OCR for scanned pages in Chinese, English, Japanese and more."
-    />
-    <link rel="canonical" href="https://localpdfconverter.com/" />
-    <link rel="alternate" hreflang="x-default" href="https://localpdfconverter.com/" />
-    <link rel="alternate" hreflang="en" href="https://localpdfconverter.com/?lang=en" />
-    <link rel="alternate" hreflang="zh-Hans" href="https://localpdfconverter.com/?lang=zh-CN" />
-    <link rel="alternate" hreflang="zh-Hant" href="https://localpdfconverter.com/?lang=zh-TW" />
-    <link rel="alternate" hreflang="ja" href="https://localpdfconverter.com/?lang=ja" />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Local PDF" />
-    <meta property="og:url" content="https://localpdfconverter.com/" />
-    <meta property="og:title" content="PDF to Word / Markdown in your browser · Local PDF" />
-    <meta
-      property="og:description"
-      content="Local PDF converts PDF to Word, Markdown and images, and Word, Markdown and images to PDF, entirely in your browser. Nothing is uploaded, free and open source, with automatic OCR for scanned pages in Chinese, English, Japanese and more."
-    />
-    <meta property="og:image" content="https://localpdfconverter.com/og.png" />
-    <meta property="og:image:width" content="1280" />
-    <meta property="og:image:height" content="640" />
-    <meta
-      property="og:image:alt"
-      content="Local PDF: 9 PDF &amp; image tools, entirely in your browser"
-    />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:locale:alternate" content="zh_CN" />
-    <meta property="og:locale:alternate" content="zh_TW" />
-    <meta property="og:locale:alternate" content="ja_JP" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <title>PDF to Word / Markdown in your browser · Local PDF</title>
-  </head>
-  <body>
-    <!--
-      #root 里的静态内容是给不执行 JavaScript 的爬虫和首屏看的英文版；
-      React 挂载后会整体替换成当前语言的界面。FAQ 文案必须和 src/i18n/messages/en.ts 一致，
-      tests/seo.test.ts 会核对。
-    -->
-    <div id="root">
-      <main class="prerender">
-        <h1>PDF to Word / Markdown in your browser</h1>
-        <p>Your PDF stays local. Everything runs inside your browser, nothing is uploaded.</p>
-        <h2>Tools</h2>
-        <ul>
-          <li><a href="/">PDF to Word</a></li>
-          <li><a href="/pdf-to-markdown">PDF to Markdown</a></li>
-          <li><a href="/pdf-to-images">PDF to Images</a></li>
-          <li><a href="/word-to-pdf">Word to PDF</a></li>
-          <li><a href="/markdown-to-pdf">Markdown to PDF</a></li>
-          <li><a href="/images-to-pdf">Images to PDF</a></li>
-          <li><a href="/compress-images">Compress images</a></li>
-          <li><a href="/convert-images">Convert images</a></li>
-          <li><a href="/resize-images">Resize images</a></li>
-        </ul>
-        <h2>Why Local PDF</h2>
-        <ul>
-          <li>
-            <strong>Files never leave your computer.</strong> There is no server: parsing,
-            recognition and file generation all run in your browser, even offline.
-          </li>
-          <li>
-            <strong>Real, editable Word.</strong> Paragraphs, headings, lists, tables, images and
-            headers/footers are rebuilt, not pasted in as page screenshots.
-          </li>
-          <li>
-            <strong>Scans recognised automatically.</strong> Pages without a text layer go through
-            OCR, covering Chinese, English, Japanese and 50+ other languages.
-          </li>
-          <li>
-            <strong>Free and open source.</strong> MIT licence. No account, no limits, no watermark.
-          </li>
-        </ul>
-        <h2>How it works</h2>
-        <ol>
-          <li>Drop a PDF onto the page, paste it with Ctrl+V, or try the sample file first.</li>
-          <li>
-            Text extraction, layout analysis and OCR for scanned pages all run inside your browser;
-            the file is never sent anywhere.
-          </li>
-          <li>
-            Download Word or Markdown, and open the conversion report to see which pages deserve a
-            second look.
-          </li>
-        </ol>
-        <h2>Why convert locally</h2>
-        <p>
-          Most online converters upload your file to a server. Local PDF has no server: it is a
-          static page, the conversion engine runs in your browser, and you can verify that in the
-          network panel. Contracts, statements and papers never leave your computer.
-        </p>
-        <h2>Frequently asked questions</h2>
-        <dl>
-          <dt>Is it really free?</dt>
-          <dd>
-            Yes. It is open source under the MIT licence, needs no account, and has no limit on the
-            number or size of files beyond the memory of your computer.
-          </dd>
-          <dt>Does it upload my file?</dt>
-          <dd>
-            No. There is no server to upload to, and the page keeps working offline once loaded.
-            Only the OCR components are downloaded the first time a scanned page needs them.
-          </dd>
-          <dt>Can it convert scanned PDFs?</dt>
-          <dd>
-            Yes. Pages without a text layer are recognised with PaddleOCR inside your browser,
-            covering Simplified and Traditional Chinese, English, Japanese and more than 50 other
-            languages.
-          </dd>
-          <dt>How faithful is the Word output?</dt>
-          <dd>
-            Text from PDFs with a text layer is exact; paragraphs, headings, lists, ruled tables,
-            images and headers/footers are rebuilt. Fonts are not embedded, so line breaks can
-            shift; the report flags pages with low confidence.
-          </dd>
-          <dt>Which browsers are supported?</dt>
-          <dd>
-            Recent Chrome, Edge, Firefox and Safari 16.4 or later on a computer. Phones handle small
-            files, but large scans can run out of memory.
-          </dd>
-          <dt>Can it turn Word, Markdown and images into PDF?</dt>
-          <dd>
-            Yes. Word and Markdown documents are laid out by your browser and written as vector PDFs
-            with selectable text, and images are combined into one PDF in the order you arrange
-            them, all on your computer. Fonts are not embedded (Chinese, Japanese and Korean text is
-            shown with the reader's own fonts), so the files stay small; text boxes and WordArt may
-            come out differently.
-          </dd>
-        </dl>
-        <p><a href="https://github.com/zkwi/local-pdf">Source code on GitHub</a> · MIT licence</p>
-      </main>
-    </div>
-    <noscript>
-      <p style="font-family: system-ui, sans-serif; margin: 40px; line-height: 1.6">
-        Local PDF converts PDF files entirely inside your browser, which needs JavaScript. Please
-        enable it and reload.
-        <br />
-        Local PDF 在浏览器里本地转换 PDF，需要开启 JavaScript 后刷新。
-      </p>
-    </noscript>
+    <title>Local PDF</title>
     <script>
-      // React 接管前先按访客语言标记页面：中文、日文用户不会先看到一屏英文。
-      // 判断顺序和 src/i18n/index.tsx 的 detectLocale 一致：?lang= → 上次选择 → 浏览器语言 → 时区 → 英文。
-      // 标题、标语分别是各语言的 app.docTitle 与 app.tagline，tests/seo.test.ts 会核对。
+      // 构建时填入语言包文件名，与主脚本同时下载当前语言。选择顺序与 detectLocale 一致。
       (function () {
-        var HERO = {
-          'zh-CN': [
-            'PDF 转 Word / Markdown，本地转换 · Local PDF',
-            '你的 PDF 不出本机：转换全部在浏览器里完成，不上传。',
-            '正在加载…',
-          ],
-          'zh-TW': [
-            'PDF 轉 Word / Markdown，本機轉換 · Local PDF',
-            '你的 PDF 不離開本機：轉換全部在瀏覽器裡完成，不上傳。',
-            '正在載入…',
-          ],
-          ja: [
-            'ブラウザで PDF → Word / Markdown · Local PDF',
-            'PDF は端末から出ません。変換はすべてブラウザ内で行われ、アップロードはしません。',
-            '読み込み中…',
-          ],
-        };
+        var files = null;
+        if (!files) return;
         var TIMEZONES = {
           'Asia/Shanghai': 'zh-CN',
           'Asia/Chongqing': 'zh-CN',
@@ -179,7 +24,7 @@
           'Asia/Tokyo': 'ja',
         };
         function known(value) {
-          return value === 'en' || Object.prototype.hasOwnProperty.call(HERO, value) ? value : null;
+          return Object.prototype.hasOwnProperty.call(files, value) ? value : null;
         }
         function fromTag(tag) {
           var lower = String(tag).toLowerCase();
@@ -192,6 +37,9 @@
         try {
           locale = known(new URLSearchParams(location.search).get('lang'));
         } catch (e) {}
+        if (!locale && document.documentElement.lang !== 'en')
+          locale = document.documentElement.lang;
+        if (!locale) locale = known(history.state?.locale);
         if (!locale) {
           try {
             locale = known(localStorage.getItem('local-pdf.locale'));
@@ -206,22 +54,19 @@
             locale = TIMEZONES[Intl.DateTimeFormat().resolvedOptions().timeZone] || null;
           } catch (e) {}
         }
-        if (!locale || locale === 'en') return;
-        document.documentElement.lang = locale;
-        document.title = HERO[locale][0];
-        var main = document.querySelector('.prerender');
-        if (main) {
-          main.innerHTML =
-            '<h1>' +
-            HERO[locale][0] +
-            '</h1><p>' +
-            HERO[locale][1] +
-            '</p><p>' +
-            HERO[locale][2] +
-            '</p>';
-        }
+        locale = locale || 'en';
+        if (locale !== document.documentElement.lang)
+          document.documentElement.dataset.switching = locale;
+        var link = document.createElement('link');
+        link.rel = 'modulepreload';
+        link.href = files[locale];
+        link.crossOrigin = 'anonymous';
+        document.head.append(link);
       })();
     </script>
+  </head>
+  <body>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

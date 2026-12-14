@@ -4,6 +4,8 @@
  */
 export const zhCN = {
   'app.title': 'Local PDF',
+  'app.loading': '工具加载中… 长时间未响应可点此重新加载。',
+  'app.noScript': '请启用 JavaScript 后刷新，以便在浏览器里转换文件。',
   'app.tagline': '你的 PDF 不出本机：转换全部在浏览器里完成，不上传。',
   'app.badgeLocal': '本地转换',
   'app.badgeLocalTitle': '没有任何上传接口，断网也能用',
@@ -377,12 +379,9 @@ export const zhCN = {
   'compat.unsupported.title': '这个浏览器无法运行本工具',
   'compat.unsupported.body':
     '转换需要 Web Worker、WebAssembly 和 OffscreenCanvas，当前浏览器缺少其中一项。请换用最近版本的 Chrome、Edge、Firefox 或 Safari（16.4 以上）。',
-  'compat.mobile.title': '建议在电脑上使用',
-  'compat.mobile.body':
-    '手机浏览器的内存和 WebAssembly 支持有限，转换大文件或扫描件时容易失败或被系统中断。把链接发到电脑上打开，体验会好很多。',
   'compat.mobile.copy': '复制本页链接',
   'compat.mobile.copied': '已复制',
-  'compat.mobile.continue': '仍要在手机上试试（仅建议小文件）',
+  'compat.mobile.dismiss': '关闭手机内存提示',
   'compat.lowMemory': '当前设备内存较小，转换大文件时可能失败，建议一次只转一个文件。',
 
   'features.label': '为什么用 Local PDF',
@@ -448,8 +447,7 @@ export const zhCN = {
     '支持 JPG、PNG、WebP、GIF、BMP、AVIF、SVG\u00a0· 可一次选很多张\u00a0· 图片不会离开这台电脑',
   'drop.folder': '选择文件夹',
   'drop.folder.long': '也可以选择整个文件夹',
-  'compat.mobile.banner':
-    '手机浏览器内存有限，转换大文件或扫描件可能失败；条件允许的话建议在电脑上使用。',
+  'compat.mobile.banner': '手机内存有限，大文件和扫描件建议用电脑转换。',
   'compose.itemFailed': '第 {index} 张图片（{name}）读不出来，请移除它或换成 PNG / JPG 后重试。',
   'img.settings': '处理设置',
   'img.count.one': '已选 1 张图片',

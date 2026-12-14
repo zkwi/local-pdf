@@ -2,6 +2,8 @@ import type { Messages } from './zh-CN.ts';
 
 export const en: Messages = {
   'app.title': 'Local PDF',
+  'app.loading': 'Loading the tool… Reload if it takes too long.',
+  'app.noScript': 'Enable JavaScript to convert files in this browser.',
   'app.tagline': 'Your PDF stays local. Everything runs inside your browser, nothing is uploaded.',
   'app.badgeLocal': 'Runs locally',
   'app.badgeLocalTitle': 'There is no upload endpoint at all; works offline too',
@@ -408,12 +410,9 @@ export const en: Messages = {
   'compat.unsupported.title': 'This browser cannot run the converter',
   'compat.unsupported.body':
     'Conversion needs Web Workers, WebAssembly and OffscreenCanvas, and this browser is missing one of them. Please use a recent Chrome, Edge, Firefox or Safari (16.4 or later).',
-  'compat.mobile.title': 'Best used on a computer',
-  'compat.mobile.body':
-    'Mobile browsers have limited memory and WebAssembly support, so large files and scanned documents often fail or get killed by the system. Open this link on a computer for a much better experience.',
   'compat.mobile.copy': 'Copy link',
   'compat.mobile.copied': 'Copied',
-  'compat.mobile.continue': 'Try on this phone anyway (small files only)',
+  'compat.mobile.dismiss': 'Dismiss phone memory notice',
   'compat.lowMemory':
     'This device has little memory; large files may fail. Convert one file at a time.',
 
@@ -491,7 +490,7 @@ export const en: Messages = {
   'drop.folder': 'Choose a folder',
   'drop.folder.long': 'or choose a whole folder',
   'compat.mobile.banner':
-    'Phone browsers have little memory, so large files and scans may fail to convert; a computer works better if you have one.',
+    'Large files and scans can exceed phone memory. For those, open this page on a computer.',
   'compose.itemFailed':
     'Image {index} ({name}) could not be read. Remove it or convert it to PNG / JPG and try again.',
   'img.settings': 'Processing settings',

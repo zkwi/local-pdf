@@ -20,6 +20,7 @@ import { JobCard } from '../JobCard.tsx';
 import { isPdfOptionsDefault, OptionsPanel } from '../OptionsPanel.tsx';
 import { PanelMore } from '../PanelMore.tsx';
 import { useStored } from '../persist.ts';
+import { detectBaseRoot } from '../router.ts';
 import { useFileSink, useShell } from '../shell.tsx';
 import type { Tool } from '../tools.ts';
 import { downloadAsZip } from '../zip.ts';
@@ -189,7 +190,7 @@ export const PdfConvertTool = memo(function PdfConvertTool({
     if (sampleLoading) return;
     setSampleLoading(true);
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}${SITE.samplePath}`);
+      const response = await fetch(`${detectBaseRoot()}${SITE.samplePath}`);
       if (!response.ok) throw new Error(String(response.status));
       const blob = await response.blob();
       handleFiles([new File([blob], 'local-pdf-sample.pdf', { type: 'application/pdf' })]);

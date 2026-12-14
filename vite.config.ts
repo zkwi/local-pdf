@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { prerenderTools } from './scripts/prerender-tools.tsx';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 
@@ -13,16 +14,9 @@ const ortVersion = (
 export default defineConfig({
   // 相对 base，方便直接扔到任意静态目录 / file 协议以外的子路径下托管
   base: './',
-  plugins: [react()],
+  plugins: [react(), prerenderTools()],
   define: {
     __ORT_VERSION__: JSON.stringify(ortVersion),
-    __APP_VERSION__: JSON.stringify(
-      (
-        JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')) as {
-          version: string;
-        }
-      ).version,
-    ),
   },
   resolve: {
     alias: {

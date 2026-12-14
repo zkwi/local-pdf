@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { detectBaseRoot, formatToolHref, parsePath } from '../src/ui/router.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { detectBaseRoot, parsePath, replaceLocalePath, toolPath } from '../src/ui/router.ts';
 import { HOME, TOOLS, toolById } from '../src/ui/tools.ts';
 
 describe('路径路由 parsePath', () => {
@@ -66,42 +66,59 @@ describe('路径路由 parsePath', () => {
       root: '/subpath/',
     });
     expect(parsePath('/subpath/nonexistent-path', '/subpath/')).toEqual({
+      unknown: true,
       tool: HOME,
       root: '/subpath/',
     });
   });
 });
 
-describe('formatToolHref 与 ?lang= 参数', () => {
-  it('未知路径和 .html 路径生成的导航链接不被污染，且保留 ?lang= 参数', () => {
-    const md = toolById('pdf-to-markdown');
-    const word = toolById('word-to-pdf');
+describe('多语言工具路径', () => {
+  afterEach(() => vi.unstubAllGlobals());
 
-    expect(formatToolHref(md, '/nonexistent-path')).toBe('/pdf-to-markdown');
-    expect(formatToolHref(md, '/nonexistent-path', '?lang=zh-CN')).toBe(
-      '/pdf-to-markdown?lang=zh-CN',
-    );
-    expect(formatToolHref(HOME, '/nonexistent-path', '?lang=zh-CN&extra=1')).toBe('/?lang=zh-CN');
-
-    expect(formatToolHref(md, '/word-to-pdf.html', '?lang=zh-CN')).toBe(
-      '/pdf-to-markdown?lang=zh-CN',
-    );
-    expect(formatToolHref(HOME, '/word-to-pdf.html', '?lang=zh-CN')).toBe('/?lang=zh-CN');
-    expect(formatToolHref(word, '/word-to-pdf.html', '?lang=ja')).toBe('/word-to-pdf?lang=ja');
+  it('每个工具和首页的语言路径都能往返，根目录取自资源位置', () => {
+    for (const root of ['/', '/subpath/', '/a/b/', '/ja/']) {
+      for (const tool of TOOLS) {
+        for (const locale of ['en', 'zh-CN', 'zh-TW', 'ja'] as const) {
+          const url = toolPath(tool, locale, root);
+          const route = parsePath(url, root);
+          expect(route.root, url).toBe(root);
+          expect(route.locale ?? 'en', url).toBe(locale);
+          expect(route.tool, url).toBe(tool);
+          expect(route.unknown, url).toBeUndefined();
+          const file = url + (tool.slug ? '.html' : 'index.html');
+          expect(parsePath(file, root), file).toEqual(route);
+        }
+      }
+    }
+    expect(toolPath(HOME, 'en')).toBe('/');
+    expect(toolPath(HOME, 'ja')).toBe('/ja/');
+    expect(toolPath(toolById('word-to-pdf'), 'zh-CN', '/sub/')).toBe('/sub/zh-CN/word-to-pdf');
   });
 
-  it('子目录部署下保留子目录前缀与 ?lang= 参数', () => {
-    const md = toolById('pdf-to-markdown');
-    expect(formatToolHref(md, '/subpath/word-to-pdf', '?lang=en')).toBe(
-      '/subpath/pdf-to-markdown?lang=en',
+  it('旧参数链接统一成静态地址，保留其他参数和片段', () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal('history', { replaceState });
+    vi.stubGlobal('location', new URL('https://example.com/word-to-pdf.html?lang=ja&from=a#main'));
+    replaceLocalePath('ja');
+    expect(String(replaceState.mock.calls[0][2])).toBe(
+      'https://example.com/ja/word-to-pdf?from=a#main',
     );
-    expect(formatToolHref(md, '/subpath/word-to-pdf.html', '?lang=zh-TW')).toBe(
-      '/subpath/pdf-to-markdown?lang=zh-TW',
-    );
-    expect(formatToolHref(HOME, '/subpath/word-to-pdf')).toBe('/subpath/');
-    expect(formatToolHref(md, '/subpath/', '?lang=ja', '/subpath/')).toBe(
-      '/subpath/pdf-to-markdown?lang=ja',
-    );
+    vi.stubGlobal('location', new URL('https://example.com/zh-TW/?lang=en'));
+    replaceLocalePath('en');
+    expect(String(replaceState.mock.calls[1][2])).toBe('https://example.com/');
+  });
+
+  it('深层未知地址即使以工具名结尾也不会改写地址或污染后续链接', () => {
+    const replaceState = vi.fn();
+    vi.stubGlobal('history', { replaceState });
+    for (const path of ['/bad/', '/a/b/word-to-pdf', '/x/index.html', '/ja/no-such-page']) {
+      const route = parsePath(path, '/');
+      expect(route).toEqual({ tool: HOME, root: '/', unknown: true });
+      vi.stubGlobal('location', new URL(path, 'https://example.com'));
+      replaceLocalePath('zh-CN');
+    }
+    expect(replaceState).not.toHaveBeenCalled();
   });
 });
 
